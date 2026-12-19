@@ -1,0 +1,12 @@
+{
+  "name": { "zh": "任务评论", "en": "Task Comments" },
+  "description": { "zh": "在任务详情中显示评论区。当前为开发预览，尚不支持发表评论。", "en": "A task detail panel for comments. Posting is not available in this development preview." },
+  "author": { "name": "ScreamWolf" },
+  "version": "0.1.0",
+  "api": "1.2",
+  "categories": ["tool"],
+  "icon": "icon.svg",
+  "screens": ["phone", "computer"],
+  "permissions": ["read"],
+  "panels": [{ "id": "comments", "at": "detail", "file": "index.html" }]
+}
