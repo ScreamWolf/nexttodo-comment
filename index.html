@@ -16,6 +16,13 @@
         gap: 4px 8px;
       }
       header, footer { flex: none; flex-wrap: wrap; }
+      #count { margin: 0; font-size: inherit; }
+      main:not(.thread) #count {
+        margin-inline-start: 16px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--nt-text-variant);
+      }
       /* Only the full discussion scrolls. The detail panel follows the host. */
       .thread { padding: var(--nt-card-margin); }
       .thread section { max-height: 24rem; overflow: auto; }
@@ -90,9 +97,9 @@
   </head>
   <body>
     <main>
-      <header hidden>
-        <strong id="count"></strong>
-        <button class="link" id="open"></button>
+      <header>
+        <h3 id="count"></h3>
+        <button class="link" id="open" hidden></button>
         <button class="link" id="json" hidden></button>
         <button class="link" id="md" hidden></button>
       </header>

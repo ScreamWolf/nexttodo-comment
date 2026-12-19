@@ -134,7 +134,8 @@ if (thread) {
 }
 
 function showDiscussion(visible: boolean) {
-  document.querySelector("header")!.hidden = viewport.hidden = !visible;
+  viewport.hidden = !visible;
+  openThread.hidden = thread || !visible;
 }
 
 function newReply() {
@@ -215,7 +216,7 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
     const existing = new Map(
       Array.from(list.querySelectorAll<HTMLElement>(":scope > article"), (el) => [el.getAttribute("data-id"), el]),
     );
-    count.textContent = heading + " (" + total + ")";
+    count.textContent = total || thread ? heading + " (" + total + ")" : heading;
     more.hidden = !thread || !older;
     list.replaceChildren(
       ...rows.map((row) => {
@@ -264,7 +265,6 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
 }
 
 main.classList.toggle("thread", thread);
-openThread.hidden = thread;
 json.hidden = md.hidden = !thread;
 json.onclick = () => save("json");
 md.onclick = () => save("md");
