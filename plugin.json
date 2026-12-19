@@ -96,6 +96,75 @@
           },
           "additionalProperties": false
         }
+      },
+      {
+        "id": "edit_comment",
+        "description": {
+          "zh": "按任务 UUID 和评论 ID 编辑评论",
+          "en": "Edit by task UUID and comment ID"
+        },
+        "changes": true,
+        "queue": false,
+        "params": {
+          "type": "object",
+          "required": [
+            "task_id",
+            "comment_id",
+            "request_id",
+            "body"
+          ],
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "comment_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "delete_comment",
+        "description": {
+          "zh": "按任务 UUID 和评论 ID 删除评论",
+          "en": "Delete by task UUID and comment ID"
+        },
+        "changes": true,
+        "queue": false,
+        "params": {
+          "type": "object",
+          "required": [
+            "task_id",
+            "comment_id",
+            "request_id"
+          ],
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "comment_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
       }
     ]
   }
