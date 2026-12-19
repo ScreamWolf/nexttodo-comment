@@ -13,10 +13,9 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        flex-wrap: wrap;
         gap: 4px 8px;
       }
-      header, footer { flex: none; }
+      header, footer { flex: none; flex-wrap: wrap; }
       section {
         max-height: 12rem;
         overflow: auto;
@@ -27,9 +26,10 @@
       article { padding-block: 8px; }
       article + article { border-top: 1px solid var(--nt-outline-variant); }
       small { color: var(--nt-text-variant); margin-bottom: 4px; }
-      small span { margin-inline-end: auto; }
+      small span { flex: 1; min-width: 0; }
+      small button { flex: none; white-space: nowrap; }
       .editing small button { display: none; }
-      b { color: var(--nt-primary); margin-inline-end: 0.5em; }
+      small b { display: block; color: var(--nt-primary); }
       nt-markdown { display: block; overflow-x: auto; }
       textarea { flex: 1 1 8rem; min-width: 0; }
       button { min-height: 40px; padding-inline: 14px; cursor: pointer; }
