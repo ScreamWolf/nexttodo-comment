@@ -4,8 +4,8 @@
     "en": "Task Comments"
   },
   "description": {
-    "zh": "在任务详情中发表评论，支持 Agent 署名回复。",
-    "en": "Post task comments and read signed agent replies."
+    "zh": "编辑和导出任务 Markdown 评论，支持 Agent 回复。",
+    "en": "Discuss tasks, edit and export Markdown comments, and let agents reply via CLI."
   },
   "author": {
     "name": "ScreamWolf"
