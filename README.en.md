@@ -2,17 +2,31 @@
 
 [中文](README.md)
 
-Discuss progress in [NextTodo](https://github.com/JunieXD/NextTodo) without changing task descriptions, status, tags or dependencies. Post, edit and delete Markdown comments on desktop or phone. The task list shows the count and task details preview up to three lines of the latest comment. Choose **All comments** to load earlier comments or export the entire discussion as JSON or Markdown.
+Keep progress notes and review feedback on a [NextTodo](https://github.com/JunieXD/NextTodo) task. Reply in the app or let an agent respond through the CLI. Comments sync through NextTodo without changing the task description, status, tags or dependencies.
 
-Choose **Quote reply** from a comment’s **···** menu to insert an editable Markdown excerpt before your draft. Task details show one line of quoted text and **All comments** shows up to three. Editing and exporting preserve the full snapshot even if the original changes or is deleted.
+![Task details in light mode show the latest reply. All comments in dark mode shows the full conversation and export buttons.](docs/images/comments-en.png)
 
-## Installation and data
+## Installation
 
-Run `nexttodo install dist/plugin.zip` with the package built below. Enable the plugin and grant read access to the task in the client. The plugin uses API 1.2 and requests only read permission. It links comments by task UUID and splits them into volumes in its own hidden folder. NextTodo handles sync without an extra service. Each volume holds up to 20,000 Unicode code points including JSON escapes and metadata. If a post is too long, split the draft before closing the window.
+Open **Settings → Plugins → Add plugin** in NextTodo and choose an installation method.
 
-Deleting a task retains its comments. Restore the same UUID to see them again. Export before reinstalling or switching sources. The plugin warns about incompatible records and skips them, leaving the originals intact so you can start posting again. It does not migrate old records or merge concurrent edits across devices.
+- **Install from GitHub**. Enter `ScreamWolf/nexttodo-comment` for automatic updates.
+- **Install from file**. Select `plugin.zip` from [Releases](https://github.com/ScreamWolf/nexttodo-comment/releases) or build `dist/plugin.zip` locally. You can also run `nexttodo install dist/plugin.zip`. For upgrades, choose **Update from file** on the plugin details page.
 
-Developer mode previews changes only on the same computer. To update mobile devices, rebuild and install the new ZIP over the existing file installation without uninstalling first.
+Enable **Task Comments** and grant read access to the task. File and GitHub installations have different plugin IDs. Export before switching sources. The plugin does not migrate comments automatically.
+
+## Usage
+
+1. Open a task, type Markdown such as `The **homepage** is ready. Can you check it on mobile?` and choose **Post**. You can edit and delete comments on desktop and mobile.
+2. Choose **Quote reply** from the **···** menu. The author and quoted text appear at the start of your draft as editable Markdown. Editing or deleting the original later leaves the posted quote intact.
+3. The task list shows `💬 99+` above 99 comments. Task details preview the latest reply with up to three lines of text and one line of quoted material. Open **All comments** at the latest reply to browse earlier posts and see up to three lines per quote.
+4. Choose **Export JSON** or **Export Markdown** in **All comments** to save the entire discussion, including full quotes, without loading each page.
+
+## Permissions and data
+
+The plugin uses API 1.2 and requests only read permission. It links comments by task UUID and splits them into volumes in its own hidden folder. NextTodo handles sync without an extra service. Each volume holds up to 20,000 Unicode code points including JSON escapes and metadata. If a post is too long, split the draft before closing the window.
+
+Deleting a task retains its comments. Restore the same UUID to see them again. Export before reinstalling. The plugin warns about incompatible records and skips them, leaving the originals intact so you can start posting again. It does not migrate old records or merge concurrent edits across devices.
 
 ## Agent commands
 
@@ -39,7 +53,9 @@ npm ci
 npm run dev
 ```
 
-Follow the terminal instructions to connect to NextTodo. Run `npm run build` to create `dist/plugin.zip`, then `npm run check` to validate it.
+Developer mode previews changes only on the same computer. To update mobile devices, rebuild and install the new ZIP over the existing file installation without uninstalling first.
+
+Follow the terminal instructions to connect to NextTodo. Run `npm run build` to create `dist/plugin.zip`, then `npm run check -- --strict` to validate it.
 
 Run `npm test` for the full suite. The command below posts twelve comments of about 3,000 Chinese characters each across three volumes, reads two pages and checks batch, index and badge write counts. Timings cover the in-memory SDK fixture only and exclude sync and rendering.
 
@@ -47,6 +63,32 @@ Run `npm test` for the full suite. The command below posts twelve comments of ab
 node --experimental-strip-types --test --test-name-pattern="daily multi-volume" test/comments.test.mjs
 ```
 
-## Credits
+## License and credits
 
-Based on the [official NextTodo plugin template](https://github.com/JunieXD/nexttodo-plugin-template/tree/5ee01d1dcc56a2933d2caad27587a1cc3d757561). The template code is covered by its [MIT license](LICENSE.template).
+Copyright © 2026 ScreamWolf. Licensed under the [MIT License](https://github.com/ScreamWolf/nexttodo-comment/blob/main/LICENSE).
+
+Based on the [official NextTodo plugin template](https://github.com/JunieXD/nexttodo-plugin-template/tree/5ee01d1dcc56a2933d2caad27587a1cc3d757561). The template code is covered by its [MIT license](https://github.com/ScreamWolf/nexttodo-comment/blob/main/LICENSE.template).
+
+MIT License
+
+Copyright (c) 2026 ScreamWolf
+
+Copyright (c) 2026 JunieXD (NextTodo plugin template)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
