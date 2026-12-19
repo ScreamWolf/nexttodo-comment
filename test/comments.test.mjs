@@ -282,3 +282,105 @@ test("overlapping retries handled by one background return the same ID", async (
   assert.deepEqual(first, retry);
   assert.equal(data.tasks.length, 2);
 });
+
+test("startup repairs only missing and stale counts after a failed write, without posting again", async () => {
+  const { sdk, badges, data } = host();
+  const second = sdk.id();
+  data.tasks.push({ ...original, id: second });
+  await addComment(sdk, task, post);
+  await addComment(sdk, second, post);
+  sdk.badges.set = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(
+    addComment(sdk, task, { ...post, request_id: "next" }),
+    /offline/,
+  );
+  badges.delete(second);
+  const writes = [];
+  sdk.badges.list = async () =>
+    Array.from(badges, ([task, badge]) => ({ task, badge }));
+  sdk.badges.set = async (batch) => {
+    writes.push(batch);
+    for (const [id, badge] of Object.entries(batch)) badges.set(id, badge);
+  };
+  sdk.apply = sdk.storage.set = () => assert.fail("unexpected data write");
+  const { reconcileCounts } = await import("../src/recovery.ts");
+  await reconcileCounts(sdk);
+  await reconcileCounts(sdk);
+  assert.deepEqual(writes, [
+    {
+      [task]: { text: "2", color: "neutral" },
+      [second]: { text: "1", color: "neutral" },
+    },
+  ]);
+});
+
+test("reconciliation follows the visible UUID, leaves incomplete threads alone and clears valid zeroes", async () => {
+  const { sdk, badges, data, actions } = host();
+  await addComment(sdk, task, post);
+  const [source, volume] = data.tasks;
+  const replacement = sdk.id();
+  data.tasks.splice(0, 1, { ...source, id: replacement });
+  badges.delete(task);
+  badges.set(replacement, { text: "1", color: "neutral" });
+  sdk.badges.list = async () =>
+    Array.from(badges, ([task, badge]) => ({ task, badge }));
+  sdk.badges.set = async (batch) => {
+    for (const [id, badge] of Object.entries(batch))
+      if (badge) badges.set(id, badge);
+      else badges.delete(id);
+  };
+  const { reconcileCounts } = await import("../src/recovery.ts");
+  await reconcileCounts(sdk);
+  assert.equal(badges.size, 0);
+  const read = () => actions.get("list_comments")({ task_id: task });
+  await assert.rejects(read, /unavailable/);
+  assert.equal((await listComments(sdk, replacement)).total, 0);
+  data.tasks.push({ ...source, folder_id: sdk.id() });
+  await reconcileCounts(sdk);
+  await assert.rejects(read, /unavailable/);
+  assert.equal(badges.size, 0);
+  data.tasks.pop();
+  data.tasks.push(source);
+  await reconcileCounts(sdk);
+  assert.equal(badges.get(task).text, "1");
+  assert.equal((await read()).comments[0].body, post.body);
+  data.tasks.splice(1, 1);
+  await assert.rejects(read, /unavailable/);
+  await assert.rejects(reconcileCounts(sdk), /unavailable/);
+  assert.equal(badges.get(task).text, "1");
+  data.tasks.push({ ...volume, description: '{"version":1,"comments":[]}' });
+  await reconcileCounts(sdk);
+  assert.equal(badges.size, 0);
+});
+
+test("background defers restore updates during read-only actions", async () => {
+  const { sdk, badges, actions } = host();
+  const events = new Map();
+  sdk.on = (name, listener) => events.set(name, listener);
+  await addComment(sdk, task, post);
+  badges.delete(task);
+  let reading = false;
+  sdk.badges.list = async () => [];
+  sdk.badges.set = async (batch) => {
+    assert.equal(reading, false);
+    badges.set(task, batch[task]);
+  };
+  const { startBackground } = await import("../src/recovery.ts");
+  await startBackground(sdk);
+  assert.equal(badges.get(task).text, "1");
+  badges.delete(task);
+  const wait = Promise.withResolvers();
+  const data = sdk.data;
+  sdk.data = () => wait.promise;
+  reading = true;
+  const list = actions.get("list_comments")({ task_id: task });
+  events.get("changed")({ tasks: [task], folders: [] });
+  wait.resolve(await data());
+  await list;
+  assert.equal(badges.size, 0);
+  reading = false;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(badges.get(task).text, "1");
+});

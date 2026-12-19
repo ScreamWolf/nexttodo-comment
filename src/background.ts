@@ -1,5 +1,3 @@
-import { registerActions } from "./actions.ts";
-import { recoverPending } from "./comments.ts";
+import { startBackground } from "./recovery.ts";
 
-registerActions(nt);
-void recoverPending(nt).catch(console.error);
+void startBackground(nt).catch(console.error);

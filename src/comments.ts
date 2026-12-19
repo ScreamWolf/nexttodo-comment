@@ -1,4 +1,4 @@
-import type { Nt, PluginOp } from "@nexttodo/plugin";
+import type { Data, Json, Nt, PluginOp } from "@nexttodo/plugin";
 import { setCount } from "./badges.ts";
 
 export type Comment = {
@@ -10,30 +10,46 @@ export type Comment = {
   created_at: number;
 };
 
-export async function load(sdk: Nt, taskId: string) {
-  const data = await sdk.data();
-  const task = data.tasks.find((t) => t.id === taskId);
-  if (!task) throw new Error("Task unavailable");
+export function visibleTask(data: Data, task: Data["tasks"][number]) {
   let parent = task.folder_id;
   const seen = new Set<string>();
   while (parent) {
     const ancestor = data.folders.find((f) => f.id === parent);
     if (!ancestor || seen.has(parent) || ancestor.plugin?.access === "hidden")
-      throw new Error("Task unavailable");
+      return false;
     seen.add(parent);
     parent = ancestor.parent_id;
   }
+  return true;
+}
+
+export function taskSnapshot(data: Data) {
+  return { data, tasks: new Map(data.tasks.map((t) => [t.id, t])) };
+}
+
+export async function load(
+  sdk: Nt,
+  taskId: string,
+  snapshot?: ReturnType<typeof taskSnapshot> & {
+    indexes: Map<string, Json | undefined>;
+    conflicts: Set<string>;
+  },
+) {
+  const { data, tasks } = snapshot ?? taskSnapshot(await sdk.data());
+  const task = tasks.get(taskId);
+  if (!task || !visibleTask(data, task)) throw new Error("Task unavailable");
   const folder = data.folders.find(
     (f) => f.plugin?.id === sdk.context.plugin && f.plugin.access === "hidden",
   );
-  const index = (await sdk.storage.get(taskId)) ?? [];
+  const index =
+    (snapshot ? snapshot.indexes.get(taskId) : await sdk.storage.get(taskId)) ??
+    [];
   if (
     !Array.isArray(index) ||
     !index.every((id) => typeof id === "string") ||
     new Set(index).size !== index.length
   )
     throw new Error("Invalid comment index");
-  const tasks = new Map(data.tasks.map((t) => [t.id, t]));
   const volumes = index.map((id) => {
     const volume = tasks.get(id);
     if (!folder || !volume || volume.folder_id !== folder.id)
@@ -51,7 +67,10 @@ export async function load(sdk: Nt, taskId: string) {
     new Set(comments.map((c) => c.request_id)).size !== comments.length
   )
     throw new Error("Duplicate comment");
-  await checkOwnership(sdk, taskId, index);
+  if (snapshot) {
+    if (index.some((id) => snapshot.conflicts.has(id)))
+      throw new Error("Ambiguous comment volume");
+  } else await checkOwnership(sdk, taskId, index);
   return { comments, folder, volumes, index, tasks };
 }
 

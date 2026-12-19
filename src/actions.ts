@@ -31,10 +31,15 @@ async function page(sdk: Nt, taskId: string, cursor: Json | undefined) {
   return result(end);
 }
 
-export function registerActions(sdk: Nt) {
-  sdk.actions.handle("list_comments", async (args) =>
-    page(sdk, required(args.task_id), args.cursor),
-  );
+export function registerActions(sdk: Nt, beginRead?: () => () => void) {
+  sdk.actions.handle("list_comments", async (args) => {
+    const endRead = beginRead?.();
+    try {
+      return await page(sdk, required(args.task_id), args.cursor);
+    } finally {
+      if (endRead) setTimeout(endRead, 0);
+    }
+  });
   sdk.actions.handle("add_comment", async (args) =>
     addComment(sdk, required(args.task_id), {
       role: "agent",
