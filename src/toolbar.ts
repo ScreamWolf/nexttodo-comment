@@ -79,8 +79,18 @@ export function setupToolbar(
   });
   input.addEventListener("input", resize);
   box.addEventListener("focusin", resize);
-  box.addEventListener("focusout", () => requestAnimationFrame(resize));
-  new ResizeObserver(resize).observe(bar);
+  // NextTodo observes the frame root. Changing its height during observer
+  // delivery can trigger a loop error, which the host treats as a failed panel.
+  let frame: number | undefined;
+  function scheduleResize() {
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      resize();
+    });
+  }
+  box.addEventListener("focusout", scheduleResize);
+  new ResizeObserver(scheduleResize).observe(bar);
   resize();
   return {
     remember,
