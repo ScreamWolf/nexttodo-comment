@@ -6,7 +6,11 @@ function publicFields(comment: Comment & { edited_at?: number }) {
   return { id, role, author, created_at, edited_at, body };
 }
 
-function markdown(task: string, comments: ReturnType<typeof publicFields>[], warning?:string) {
+function markdown(
+  task: string,
+  comments: ReturnType<typeof publicFields>[],
+  warning?: string,
+) {
   const sections = comments.map(
     ({ id, role, author, created_at, edited_at, body }) => {
       const name = author
@@ -20,7 +24,11 @@ function markdown(task: string, comments: ReturnType<typeof publicFields>[], war
       return `## ${id}\n\n${role} · ${name} · ${created}${edit}\n\n${body}`;
     },
   );
-  return [`# ${task}`, ...(warning ? ["> " + warning] : []), ...sections].join("\n\n") + "\n";
+  return (
+    [`# ${task}`, ...(warning ? ["> " + warning] : []), ...sections].join(
+      "\n\n",
+    ) + "\n"
+  );
 }
 
 export async function exportComments(
@@ -30,12 +38,12 @@ export async function exportComments(
 ) {
   const result = await listComments(sdk, task);
   if (sdk.context.task !== task) return;
-  const {warning} = result;
+  const { warning } = result;
   const comments = result.comments.map(publicFields);
   const text =
     format === "json"
       ? JSON.stringify({ task_id: task, comments, warning }, null, 2)
-      : markdown(task, comments,warning);
+      : markdown(task, comments, warning);
   const type =
     format === "json" ? "application/json" : "text/markdown;charset=utf-8";
   await sdk.files.save(

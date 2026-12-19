@@ -56,8 +56,8 @@ export async function load(
     const volume = tasks.get(id);
     if (!folder || !volume || volume.folder_id !== folder.id)
       throw new Error("Comment volume unavailable");
-    const comments = decode(volume.description,taskId);
-    return comments ? [{id,comments}] : [];
+    const comments = decode(volume.description, taskId);
+    return comments ? [{ id, comments }] : [];
   });
   const comments = volumes
     .flatMap((v) => v.comments)
@@ -76,18 +76,24 @@ export async function load(
   } else await checkOwnership(sdk, taskId, index);
   // Preserve the complete index for future appends and pending-write recovery.
   const skipped = index.length - volumes.length;
-  const notice: { warning?: string } = skipped ? {
-    warning: `Skipped ${skipped} incompatible comment volume(s). Original data preserved.`
-  } : {};
+  const notice: { warning?: string } = skipped
+    ? {
+        warning: `Skipped ${skipped} incompatible comment volume(s). Original data preserved.`,
+      }
+    : {};
   return { comments, folder, volumes, index, tasks, notice };
 }
 
-function decode(description: string,taskId:string): Comment[] | undefined {
-    const record = JSON.parse(description);
-    if (record?.task_id !== undefined && record.task_id !== taskId)
-      throw new Error("Comment volume belongs to another task");
-    if (Number.isSafeInteger(record?.version) && record.version >= 0 && record.version !== 1)
-      return undefined;
+function decode(description: string, taskId: string): Comment[] | undefined {
+  const record = JSON.parse(description);
+  if (record?.task_id !== undefined && record.task_id !== taskId)
+    throw new Error("Comment volume belongs to another task");
+  if (
+    Number.isSafeInteger(record?.version) &&
+    record.version >= 0 &&
+    record.version !== 1
+  )
+    return undefined;
   if (
     record?.version !== 1 ||
     !Array.isArray(record.comments) ||
@@ -173,7 +179,7 @@ export async function recoverTask(sdk: Nt, taskId: string, request?: string) {
     pending.description !== (await digest(volume.description))
   )
     throw new Error("Pending volume conflict");
-  const incoming = decode(volume.description,taskId);
+  const incoming = decode(volume.description, taskId);
   if (!incoming) throw new Error("Unsupported pending volume");
   if (!indexed) {
     if (

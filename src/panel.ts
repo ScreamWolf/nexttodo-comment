@@ -29,7 +29,8 @@ export function commentView(
     markdown: comment.body,
   }));
   return {
-    rows, older: comments.length - rows.length,
+    rows,
+    older: comments.length - rows.length,
     warning: warning && zh ? "已跳过不兼容的评论卷，原数据已保留。" : warning,
   };
 }

@@ -142,7 +142,11 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
   try {
     const { comments, total, warning } = await listComments(nt, task);
     if (current !== revision) return;
-    const { rows, older, warning: message } = commentView(comments, language, limit, warning);
+    const {
+      rows,
+      older,
+      warning: message,
+    } = commentView(comments, language, limit, warning);
     notice.textContent = message;
     const offset = viewport.scrollHeight - viewport.scrollTop;
     const existing = new Map(
