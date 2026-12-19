@@ -30,6 +30,7 @@
       "file": "index.html"
     }
   ],
+  "dialogs": [{ "id": "thread", "file": "index.html" }],
   "background": "background.html",
   "agent": {
     "actions": [

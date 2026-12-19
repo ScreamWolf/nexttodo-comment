@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { commentView } from "../src/panel.ts";
+
+const body =
+  "\u0060\u0060\u0060js\nconst text = 42\n\u0060\u0060\u0060\nhttps://example.org/" +
+  "x".repeat(500) +
+  "\n<b>raw</b>";
+const comments = Array.from({ length: 75 }, (_, i) => ({
+  id: String(i),
+  created_at: i,
+  role: "user",
+  author: "本人",
+  body,
+}));
+comments[74] = {
+  ...comments[74],
+  role: "agent",
+  author: "Alice",
+  edited_at: 100,
+};
+
+test("recent comments and the full thread use the same order and Markdown source", () => {
+  const recent = commentView(comments, "en", 3);
+  assert.deepEqual(
+    recent.rows.map((row) => row.id),
+    ["72", "73", "74"],
+  );
+  assert.equal(recent.older, 72);
+  assert.equal(recent.rows[0].byline, "Me");
+  assert.equal(recent.rows[2].byline, "Agent · Alice");
+  assert.match(recent.rows[2].time, /edited/);
+  assert.equal(recent.rows[2].markdown, body);
+  const all = commentView(comments, "zh", 90);
+  assert.equal(all.older, 0);
+  assert.equal(all.rows[0].byline, "本人");
+  assert.match(all.rows.at(-1).time, /已编辑/);
+  assert.deepEqual(
+    all.rows.map((row) => row.id),
+    comments.map((c) => c.id),
+  );
+  for (const limit of [30, 60])
+    assert.deepEqual(
+      commentView(comments, "zh", limit).rows,
+      all.rows.slice(-limit),
+    );
+});
+
+import { composer } from "../src/panel.ts";
+test("a failed reply retains its text and request id in the original task only", async () => {
+  const requests = [];
+  const a = composer(
+    "task A",
+    async (task, input) => {
+      requests.push({ task, ...input });
+      if (requests.length === 1) throw Error("too long");
+    },
+    () => crypto.randomUUID(),
+  );
+  a.write(body);
+  await assert.rejects(a.post(), /too long/);
+  assert.equal(a.text, body);
+  const b = composer("task B", assert.fail, assert.fail);
+  assert.equal(b.text, "");
+  await a.post();
+  assert.equal(a.text, "");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].task, "task A");
+  assert.equal(requests[0].body, body);
+  assert.ok(requests[0].request_id);
+  assert.deepEqual(requests[1], requests[0]);
+});

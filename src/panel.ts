@@ -1,0 +1,66 @@
+import type { Comment } from "./comments.ts";
+
+export function commentView(
+  comments: Comment[],
+  language: "zh" | "en",
+  limit: number,
+) {
+  const zh = language === "zh";
+  const clock = new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const rows = comments.slice(-limit).map((comment) => ({
+    id: comment.id,
+    byline:
+      comment.role === "agent"
+        ? "Agent · " + comment.author
+        : zh
+          ? "本人"
+          : "Me",
+    time:
+      clock.format(comment.created_at) +
+      ("edited_at" in comment && comment.edited_at != null
+        ? zh
+          ? " · 已编辑"
+          : " · edited"
+        : ""),
+    markdown: comment.body,
+  }));
+  return { rows, older: comments.length - rows.length };
+}
+
+export function composer(
+  task: string,
+  send: (
+    task: string,
+    input: { role: "user"; author: string; body: string; request_id: string },
+  ) => Promise<unknown>,
+  id: () => string,
+) {
+  let text = "";
+  let request: string | undefined;
+  return {
+    get text() {
+      return text;
+    },
+    write(value: string) {
+      if (text !== value) request = undefined;
+      text = value;
+    },
+    async post() {
+      if (!text.trim()) return;
+      const token = (request ??= id());
+      await send(task, {
+        role: "user",
+        author: "本人",
+        body: text,
+        request_id: token,
+      });
+      if (token === request) {
+        text = "";
+        request = undefined;
+      }
+    },
+  };
+}

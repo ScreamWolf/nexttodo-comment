@@ -1,70 +1,164 @@
 import { addComment, listComments } from "./comments.ts";
+import { commentView, composer } from "./panel.ts";
 
-const task = nt.context.task!;
-const zh = nt.context.language === "zh";
-const heading = zh ? "评论" : "Comments";
+const thread = nt.context.place === "dialog";
+const main = document.querySelector("main")!;
 const count = document.querySelector("#count")!;
+const viewport = document.querySelector("section")!;
 const list = document.querySelector("#comments")!;
+const more = document.querySelector<HTMLButtonElement>("#more")!;
+const openThread = document.querySelector<HTMLButtonElement>("#open")!;
 const draft = document.querySelector("textarea")!;
-const button = document.querySelector("button")!;
+const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
-draft.placeholder = zh ? "写评论…" : "Write a comment…";
-draft.setAttribute("aria-label", heading);
-button.textContent = zh ? "发表" : "Post";
-let requestId = nt.id();
-draft.oninput = () => {
-  requestId = nt.id();
-};
+const page = 30;
+let limit = thread ? page : 3;
 let revision = 0;
+let language = nt.context.language;
+let task = nt.context.task!;
+let reply = newReply();
+let heading = "";
 
-async function refresh() {
+// The host renders Markdown asynchronously. Follow it only while reading the end.
+let follow = true;
+viewport.onscroll = () => {
+  follow =
+    viewport.scrollHeight - viewport.scrollTop <= viewport.clientHeight + 1;
+};
+new ResizeObserver(() => {
+  if (follow) viewport.scrollTop = viewport.scrollHeight;
+}).observe(list);
+
+function newReply() {
+  return composer(
+    task,
+    (id, input) => addComment(nt, id, input),
+    () => nt.id(),
+  );
+}
+
+function localize() {
+  const zh = language === "zh";
+  document.documentElement.lang = language;
+  heading = zh ? "评论" : "Comments";
+  count.textContent = heading;
+  viewport.setAttribute("aria-label", heading);
+  draft.placeholder = zh
+    ? "写评论，支持 Markdown…"
+    : "Write a comment in Markdown…";
+  draft.setAttribute("aria-label", heading);
+  button.textContent = zh ? "发表" : "Post";
+  openThread.textContent = zh ? "查看全部" : "View all";
+  more.textContent = zh ? "查看更早的评论" : "Show older comments";
+}
+
+async function refresh(position: "latest" | "older" | "keep" = "keep") {
   const current = ++revision;
+  const zh = language === "zh";
   try {
     const { comments, total } = await listComments(nt, task);
     if (current !== revision) return;
+    const { rows, older } = commentView(comments, language, limit);
+    const offset = viewport.scrollHeight - viewport.scrollTop;
+    const existing = new Map(
+      Array.from(list.children, (el) => [el.getAttribute("data-id"), el]),
+    );
     count.textContent = heading + " (" + total + ")";
+    more.hidden = !thread || !older;
     list.replaceChildren(
-      ...comments.map((comment) => {
-        const row = document.createElement("article");
+      ...rows.map((row) => {
+        const article =
+          existing.get(row.id) ?? document.createElement("article");
+        article.setAttribute("data-id", row.id);
+        if (
+          article.firstElementChild?.textContent === row.byline + row.time &&
+          article.lastElementChild?.getAttribute("text") === row.markdown
+        )
+          return article;
+        article.replaceChildren();
         const meta = document.createElement("small");
-        meta.textContent = [
-          comment.role === "agent"
-            ? "Agent · " + comment.author
-            : zh
-              ? "本人"
-              : "Me",
-          new Date(comment.created_at).toLocaleString(),
-        ].join(" · ");
-        row.append(meta, comment.body);
-        return row;
+        const author = document.createElement("b");
+        author.textContent = row.byline;
+        meta.append(author, row.time);
+        const markdown = document.createElement("nt-markdown");
+        markdown.setAttribute("text", row.markdown);
+        article.append(meta, markdown);
+        return article;
       }),
     );
+    if (!total) list.textContent = zh ? "暂无评论" : "No comments yet";
+    if (position !== "keep") follow = position === "latest";
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    else if (position === "older")
+      viewport.scrollTop = viewport.scrollHeight - offset;
   } catch (e) {
     if (current !== revision) return;
+    more.hidden = true;
     count.textContent = heading;
-    list.textContent = String(e);
+    list.textContent =
+      (zh ? "无法读取评论：" : "Could not load comments. ") + String(e);
   }
 }
-button.onclick = async (event) => {
-  event.preventDefault();
-  if (button.disabled || !draft.value.trim()) return;
-  error.textContent = "";
-  button.disabled = draft.disabled = true;
+
+main.classList.toggle("thread", thread);
+openThread.hidden = thread;
+openThread.onclick = async () => {
   try {
-    await addComment(nt, task, {
-      role: "user",
-      author: "本人",
-      body: draft.value,
-      request_id: requestId,
-    });
-    draft.value = "";
-    requestId = nt.id();
-    await refresh();
+    await nt.ui.dialog("thread", { title: heading });
+    await refresh("latest");
   } catch (e) {
     error.textContent = String(e);
-  } finally {
-    button.disabled = draft.disabled = false;
   }
 };
-nt.on("data", refresh);
-void refresh();
+more.onclick = () => {
+  limit += page;
+  void refresh("older");
+};
+
+draft.oninput = () => {
+  reply.write(draft.value);
+  button.disabled = !draft.value.trim();
+  error.textContent = "";
+};
+button.onclick = async () => {
+  if (button.disabled) return;
+  const active = reply;
+  error.textContent = "";
+  button.disabled = draft.readOnly = true;
+  try {
+    await active.post();
+    if (active !== reply) return;
+    draft.value = active.text;
+    await refresh("latest");
+  } catch (e) {
+    if (active === reply)
+      error.textContent =
+        (language === "zh"
+          ? "发表失败，草稿已保留。"
+          : "Post failed. Draft kept. ") + String(e);
+  } finally {
+    if (active === reply) {
+      button.disabled = !draft.value.trim();
+      draft.readOnly = false;
+    }
+  }
+};
+
+nt.on("context", (context) => {
+  if (context.task !== task) {
+    task = context.task!;
+    follow = true;
+    reply = newReply();
+    limit = thread ? page : 3;
+    draft.value = "";
+    draft.readOnly = false;
+    button.disabled = more.hidden = true;
+    list.textContent = error.textContent = "";
+  }
+  language = context.language;
+  localize();
+  void refresh();
+});
+nt.on("data", () => void refresh());
+localize();
+void refresh("latest");
