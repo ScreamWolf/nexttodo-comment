@@ -5,9 +5,35 @@ function required(value: Json) {
     throw new Error("Expected nonempty text");
   return value;
 }
+async function page(sdk: Nt, taskId: string, cursor: Json | undefined) {
+  const { comments, total } = await listComments(sdk, taskId);
+  const start =
+    cursor === undefined ? 0 : comments.findIndex((c) => c.id === cursor) + 1;
+  if (cursor !== undefined && !start) throw new Error("Invalid comment cursor");
+  const encoder = new TextEncoder();
+  let end = start;
+  // Binary search the serialized result so the envelope and cursor count too.
+  let high = Math.min(total, start + 500);
+  function result(until: number) {
+    return {
+      comments: comments.slice(start, until),
+      total,
+      next_cursor: until < total ? comments[until - 1].id : null,
+    };
+  }
+  while (end < high) {
+    const mid = Math.ceil((end + high) / 2);
+    if (encoder.encode(JSON.stringify(result(mid))).length < 100000) end = mid;
+    else high = mid - 1;
+  }
+  if (start < total && start === end)
+    throw new Error("Comment too large to return");
+  return result(end);
+}
+
 export function registerActions(sdk: Nt) {
   sdk.actions.handle("list_comments", async (args) =>
-    listComments(sdk, required(args.task_id)),
+    page(sdk, required(args.task_id), args.cursor),
   );
   sdk.actions.handle("add_comment", async (args) =>
     addComment(sdk, required(args.task_id), {

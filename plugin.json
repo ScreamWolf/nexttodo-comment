@@ -50,6 +50,10 @@
             "task_id": {
               "type": "string",
               "minLength": 1
+            },
+            "cursor": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false

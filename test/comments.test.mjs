@@ -16,11 +16,21 @@ function host() {
     badges = new Map(),
     actions = new Map();
   let id = 1;
+  const local = new Map();
   const sdk = {
+    device: {
+      storage: {
+        get: async (key) => structuredClone(local.get(key)),
+        set: async (key, value) => local.set(key, structuredClone(value)),
+        remove: async (key) => local.delete(key),
+        keys: async () => [...local.keys()],
+      },
+    },
     context: { plugin: "file/task-comments" },
     id: () => task.slice(0, -12) + String(++id).padStart(12, "0"),
     data: async () => structuredClone(data),
     storage: {
+      keys: async () => [...storage.keys()],
       get: async (key) => structuredClone(storage.get(key)),
       set: async (key, value) => storage.set(key, structuredClone(value)),
     },
@@ -108,4 +118,167 @@ test("retrying the same request after a lost reply leaves only one comment", asy
     addComment(sdk, task, { ...post, body: " ", request_id: "blank" }),
   );
   assert.equal((await listComments(sdk, task)).total, 1);
+});
+
+test("long conversations roll over by encoded code points and sort equal times by ID", async (t) => {
+  t.mock.method(Date, "now", () => 1730000000000);
+  const { sdk, data } = host();
+  const body = '中😀"\n'.repeat(1500);
+  const first = await addComment(sdk, task, { ...post, body });
+  const second = await addComment(sdk, task, {
+    ...post,
+    body,
+    request_id: "two",
+  });
+  const ids = await sdk.storage.get(task);
+  assert.equal(ids.length, 2);
+  assert.ok(!data.tasks[1].description.includes(task));
+  await sdk.storage.set(task, ids.reverse());
+  assert.deepEqual(
+    (await listComments(sdk, task)).comments.map((c) => c.id),
+    [first.id, second.id],
+  );
+});
+
+test("the 20,000 point limit includes metadata and preserves the original body", async () => {
+  const { sdk, data } = host();
+  await addComment(sdk, task, post);
+  const overhead =
+    Array.from(data.tasks[1].description).length - post.body.length;
+  const body = "😀".repeat(20000 - overhead);
+  await addComment(sdk, task, { ...post, request_id: "limit", body });
+  await assert.rejects(
+    addComment(sdk, task, { ...post, request_id: "extra", body: body + "中" }),
+  );
+  assert.equal((await listComments(sdk, task)).comments[1].body, body);
+});
+
+test("read-only action pages fit the complete UTF-8 budget and concatenate in order", async () => {
+  const { sdk, actions } = host();
+  for (const request_id of ["a", "b", "c", "d"]) {
+    await addComment(sdk, task, {
+      ...post,
+      request_id,
+      body: "😀".repeat(14000),
+    });
+  }
+  sdk.apply = sdk.storage.set = sdk.badges.set = () => assert.fail("read-only");
+  const list = actions.get("list_comments");
+  const all = [];
+  let cursor;
+  do {
+    const page = await list({ task_id: task, cursor });
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) < 100000);
+    assert.equal(page.total, 4);
+    all.push(...page.comments);
+    cursor = page.next_cursor;
+  } while (cursor);
+  assert.deepEqual(all, (await listComments(sdk, task)).comments);
+  await assert.rejects(list({ task_id: task, cursor: "unknown" }));
+});
+
+test("a staged request needs an explicit identical retry if apply never happened", async () => {
+  const { sdk } = host();
+  const apply = sdk.apply;
+  sdk.apply = async () => {
+    throw new Error("interrupted");
+  };
+  await assert.rejects(addComment(sdk, task, post), /interrupted/);
+  sdk.apply = apply;
+  await assert.rejects(
+    addComment(sdk, task, { ...post, body: "different" }),
+    /conflict/,
+  );
+  assert.equal((await listComments(sdk, task)).total, 0);
+  const reply = await addComment(sdk, task, post);
+  assert.deepEqual(await addComment(sdk, task, post), reply);
+  assert.equal((await listComments(sdk, task)).total, 1);
+});
+
+for (const phase of ["create", "index", "reply"]) {
+  test("recover exactly once after " + phase, async () => {
+    const { sdk, data, badges } = host();
+    const [obj, method] =
+      phase === "create"
+        ? [sdk, "apply"]
+        : phase === "index"
+          ? [sdk.storage, "set"]
+          : [sdk.badges, "set"];
+    const original = obj[method];
+    obj[method] = async (...args) => {
+      await original(...args);
+      throw new Error("interrupted");
+    };
+    await assert.rejects(addComment(sdk, task, post), /interrupted/);
+    obj[method] = original;
+    if (phase === "create") {
+      const { recoverPending } = await import("../src/comments.ts");
+      await recoverPending(sdk);
+      assert.equal((await listComments(sdk, task)).total, 1);
+    }
+    const { id } = await addComment(sdk, task, post);
+    assert.deepEqual(
+      (await listComments(sdk, task)).comments.map((c) => c.id),
+      [id],
+    );
+    assert.equal(data.tasks.length, 2);
+    assert.equal(badges.get(task).text, "1");
+    assert.deepEqual(await sdk.device.storage.keys(), []);
+  });
+}
+
+test("an unavailable journal or corrupt data stops writes without replacing records", async () => {
+  const { sdk, data } = host();
+  const set = sdk.device.storage.set;
+  sdk.device.storage.set = async () => {
+    throw new Error("full");
+  };
+  await assert.rejects(addComment(sdk, task, post), /full/);
+  assert.deepEqual(data.tasks, [original]);
+  sdk.device.storage.set = set;
+  await addComment(sdk, task, post);
+  const volume = data.tasks[1];
+  volume.description = '{"version":2,"comments":[]}';
+  await assert.rejects(addComment(sdk, task, post));
+  assert.equal(volume.description, '{"version":2,"comments":[]}');
+  data.tasks.pop();
+  await assert.rejects(addComment(sdk, task, post));
+  assert.deepEqual(data.tasks, [original]);
+});
+
+test("an unindexed volume with changed contents cannot be silently adopted or replayed", async () => {
+  const { sdk, data } = host();
+  const set = sdk.storage.set;
+  sdk.storage.set = async () => {
+    throw new Error("full");
+  };
+  await assert.rejects(addComment(sdk, task, post), /full/);
+  sdk.storage.set = set;
+  const volume = data.tasks[1];
+  volume.description = volume.description.replace("Hello", "Unexpected");
+  await assert.rejects(addComment(sdk, task, post), /conflict/);
+  assert.equal(data.tasks.length, 2);
+  assert.equal(await sdk.storage.get(task), undefined);
+});
+
+test("missing volume after confirmed creation prevents replay", async () => {
+  const { sdk, data } = host();
+  const set = sdk.storage.set;
+  sdk.storage.set = async () => {
+    throw new Error("full");
+  };
+  await assert.rejects(addComment(sdk, task, post), /full/);
+  sdk.storage.set = set;
+  data.tasks.pop();
+  await assert.rejects(addComment(sdk, task, post));
+  assert.deepEqual(data.tasks, [original]);
+});
+
+test("overlapping retries handled by one background return the same ID", async () => {
+  const { actions, data } = host();
+  const add = actions.get("add_comment");
+  const args = { ...post, task_id: task };
+  const [first, retry] = await Promise.all([add(args), add(args)]);
+  assert.deepEqual(first, retry);
+  assert.equal(data.tasks.length, 2);
 });
