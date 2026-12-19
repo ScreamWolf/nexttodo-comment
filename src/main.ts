@@ -1,5 +1,7 @@
 import { addComment, listComments } from "./comments.ts";
-import { commentView, composer } from "./panel.ts";
+import { exportComments } from "./export.ts";
+import { editComment, deleteComment } from "./mutations.ts";
+import { commentView, composer, editor, confirmDelete } from "./panel.ts";
 
 const thread = nt.context.place === "dialog";
 const main = document.querySelector("main")!;
@@ -8,6 +10,8 @@ const viewport = document.querySelector("section")!;
 const list = document.querySelector("#comments")!;
 const more = document.querySelector<HTMLButtonElement>("#more")!;
 const openThread = document.querySelector<HTMLButtonElement>("#open")!;
+const json = document.querySelector<HTMLButtonElement>("#json")!;
+const md = document.querySelector<HTMLButtonElement>("#md")!;
 const draft = document.querySelector("textarea")!;
 const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
@@ -18,6 +22,69 @@ let language = nt.context.language;
 let task = nt.context.task!;
 let reply = newReply();
 let heading = "";
+const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+let originalDraft: typeof reply | undefined;
+
+function showDraft() {
+  draft.value = reply.text;
+  button.disabled = !reply.text.trim();
+  error.textContent = "";
+  updateControls();
+}
+
+function finishEdit() {
+  if (!originalDraft) return;
+  reply = originalDraft;
+  originalDraft = undefined;
+  showDraft();
+}
+cancel.onclick = finishEdit;
+
+function controls(id: string, body: string) {
+  const zh = language === "zh";
+  const edit = document.createElement("button");
+  const remove = document.createElement("button");
+  edit.className = remove.className = "link";
+  edit.textContent = zh ? "编辑" : "Edit";
+  remove.textContent = zh ? "删除" : "Delete";
+  edit.onclick = () => {
+    if (draft.readOnly || originalDraft) return;
+    originalDraft = reply;
+    reply = editor(
+      task,
+      id,
+      body,
+      (target, input) => editComment(nt, target, input),
+      () => nt.id(),
+    );
+    showDraft();
+    draft.focus();
+  };
+  remove.onclick = async () => {
+    if (draft.readOnly || originalDraft || remove.disabled) return;
+    const target = task;
+    remove.disabled = true;
+    error.textContent = "";
+    try {
+      await confirmDelete(
+        () => nt.ui.confirm(zh ? "确定删除这条评论？" : "Delete this comment?"),
+        async () => {
+          if (task !== target) return;
+          await deleteComment(nt, target, {
+            comment_id: id,
+            request_id: nt.id(),
+          });
+          if (task === target) await refresh();
+        },
+      );
+    } catch (e) {
+      if (task === target) error.textContent = String(e);
+    } finally {
+      remove.disabled = false;
+    }
+  };
+  return [edit, remove];
+}
 
 // The host renders Markdown asynchronously. Follow it only while reading the end.
 let follow = true;
@@ -37,6 +104,20 @@ function newReply() {
   );
 }
 
+function updateControls() {
+  const zh = language === "zh";
+  button.textContent = originalDraft
+    ? zh
+      ? "保存"
+      : "Save"
+    : zh
+      ? "发表"
+      : "Post";
+  cancel.hidden = !originalDraft;
+  cancel.textContent = zh ? "取消" : "Cancel";
+  main.classList.toggle("editing", !!originalDraft);
+}
+
 function localize() {
   const zh = language === "zh";
   document.documentElement.lang = language;
@@ -47,8 +128,10 @@ function localize() {
     ? "写评论，支持 Markdown…"
     : "Write a comment in Markdown…";
   draft.setAttribute("aria-label", heading);
-  button.textContent = zh ? "发表" : "Post";
+  updateControls();
   openThread.textContent = zh ? "查看全部" : "View all";
+  json.textContent = zh ? "导出 JSON" : "Export JSON";
+  md.textContent = zh ? "导出 Markdown" : "Export Markdown";
   more.textContent = zh ? "查看更早的评论" : "Show older comments";
 }
 
@@ -71,7 +154,9 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
           existing.get(row.id) ?? document.createElement("article");
         article.setAttribute("data-id", row.id);
         if (
-          article.firstElementChild?.textContent === row.byline + row.time &&
+          article.firstElementChild?.firstElementChild?.textContent ===
+            row.byline + row.time &&
+          article.getAttribute("lang") === language &&
           article.lastElementChild?.getAttribute("text") === row.markdown
         )
           return article;
@@ -79,7 +164,10 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
         const meta = document.createElement("small");
         const author = document.createElement("b");
         author.textContent = row.byline;
-        meta.append(author, row.time);
+        article.setAttribute("lang", language);
+        const label = document.createElement("span");
+        label.append(author, row.time);
+        meta.append(label, ...controls(row.id, row.markdown));
         const markdown = document.createElement("nt-markdown");
         markdown.setAttribute("text", row.markdown);
         article.append(meta, markdown);
@@ -102,6 +190,25 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
 
 main.classList.toggle("thread", thread);
 openThread.hidden = thread;
+json.hidden = md.hidden = !thread;
+json.onclick = () => save("json");
+md.onclick = () => save("md");
+
+async function save(format: "json" | "md") {
+  const active = task;
+  json.disabled = md.disabled = true;
+  error.textContent = "";
+  try {
+    await exportComments(nt, active, format);
+  } catch (e) {
+    if (active === task)
+      error.textContent =
+        (language === "zh" ? "导出失败。" : "Export failed. ") + String(e);
+  } finally {
+    json.disabled = md.disabled = false;
+  }
+}
+
 openThread.onclick = async () => {
   try {
     await nt.ui.dialog("thread", { title: heading });
@@ -124,22 +231,28 @@ button.onclick = async () => {
   if (button.disabled) return;
   const active = reply;
   error.textContent = "";
-  button.disabled = draft.readOnly = true;
+  cancel.disabled = button.disabled = draft.readOnly = true;
   try {
     await active.post();
     if (active !== reply) return;
+    if (originalDraft) {
+      cancel.disabled = draft.readOnly = false;
+      finishEdit();
+      await refresh();
+      return;
+    }
     draft.value = active.text;
     await refresh("latest");
   } catch (e) {
     if (active === reply)
       error.textContent =
         (language === "zh"
-          ? "发表失败，草稿已保留。"
-          : "Post failed. Draft kept. ") + String(e);
+          ? "保存失败，草稿已保留。"
+          : "Save failed. Draft kept. ") + String(e);
   } finally {
     if (active === reply) {
       button.disabled = !draft.value.trim();
-      draft.readOnly = false;
+      cancel.disabled = draft.readOnly = false;
     }
   }
 };
@@ -148,6 +261,8 @@ nt.on("context", (context) => {
   if (context.task !== task) {
     task = context.task!;
     follow = true;
+    originalDraft = undefined;
+    cancel.disabled = false;
     reply = newReply();
     limit = thread ? page : 3;
     draft.value = "";

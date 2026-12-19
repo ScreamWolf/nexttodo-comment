@@ -1,3 +1,4 @@
+import { editComment, deleteComment } from "./mutations.ts";
 import type { Nt, Json } from "@nexttodo/plugin";
 import { listComments, addComment } from "./comments.ts";
 function required(value: Json) {
@@ -45,6 +46,19 @@ export function registerActions(sdk: Nt, beginRead?: () => () => void) {
       role: "agent",
       author: required(args.author),
       body: required(args.body),
+      request_id: required(args.request_id),
+    }),
+  );
+  sdk.actions.handle("edit_comment", async (args) =>
+    editComment(sdk, required(args.task_id), {
+      comment_id: required(args.comment_id),
+      request_id: required(args.request_id),
+      body: required(args.body),
+    }),
+  );
+  sdk.actions.handle("delete_comment", async (args) =>
+    deleteComment(sdk, required(args.task_id), {
+      comment_id: required(args.comment_id),
       request_id: required(args.request_id),
     }),
   );
