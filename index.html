@@ -30,6 +30,8 @@
       article { padding-block: 8px; }
       article + article { border-top: 1px solid var(--nt-outline-variant); }
       small { color: var(--nt-text-variant); margin-bottom: 4px; }
+      small span { margin-inline-end: auto; }
+      .editing small button { display: none; }
       b { color: var(--nt-primary); }
       nt-markdown { display: block; overflow-x: auto; }
       textarea { flex: 1 1 8rem; min-width: 0; }
@@ -53,6 +55,7 @@
       <div role="alert"></div>
       <footer>
         <textarea rows="2" required></textarea>
+        <button class="link" id="cancel" hidden></button>
         <button id="post" disabled></button>
       </footer>
     </main>

@@ -8,6 +8,8 @@ export type Comment = {
   body: string;
   request_id: string;
   created_at: number;
+  edited_at?: number;
+  edit_request_id?: string;
 };
 
 export async function load(sdk: Nt, taskId: string) {
@@ -65,6 +67,9 @@ function decode(description: string): Comment[] {
         c &&
         (c.role === "user" || c.role === "agent") &&
         Number.isSafeInteger(c.created_at) &&
+        (c.edited_at === undefined || Number.isSafeInteger(c.edited_at)) &&
+        (c.edit_request_id === undefined ||
+          typeof c.edit_request_id === "string") &&
         [c.id, c.body, c.author, c.request_id].every(
           (value) => typeof value === "string" && value.trim(),
         ),
@@ -188,7 +193,7 @@ async function recoverAll(sdk: Nt) {
 export function addComment(
   sdk: Nt,
   taskId: string,
-  input: Omit<Comment, "id" | "created_at">,
+  input: Pick<Comment, "body" | "role" | "author" | "request_id">,
 ) {
   return serializeWrite(() => append(sdk, taskId, input));
 }
@@ -196,7 +201,7 @@ export function addComment(
 async function append(
   sdk: Nt,
   taskId: string,
-  input: Omit<Comment, "id" | "created_at">,
+  input: Pick<Comment, "body" | "role" | "author" | "request_id">,
 ) {
   if (!input.body.trim() || !input.author.trim() || !input.request_id.trim())
     throw new Error("Expected nonempty text");

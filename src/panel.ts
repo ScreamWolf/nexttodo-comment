@@ -64,3 +64,30 @@ export function composer(
     },
   };
 }
+
+export async function confirmDelete(
+  confirm: () => Promise<boolean>,
+  remove: () => Promise<unknown>,
+) {
+  if (await confirm()) await remove();
+}
+
+export function editor(
+  task: string,
+  comment_id: string,
+  initial: string,
+  send: (
+    task: string,
+    input: { comment_id: string; body: string; request_id: string },
+  ) => Promise<unknown>,
+  id: () => string,
+) {
+  const draft = composer(
+    task,
+    (task, { body, request_id }) =>
+      send(task, { comment_id, body, request_id }),
+    id,
+  );
+  draft.write(initial);
+  return draft;
+}

@@ -282,3 +282,79 @@ test("overlapping retries handled by one background return the same ID", async (
   assert.deepEqual(first, retry);
   assert.equal(data.tasks.length, 2);
 });
+
+test("editing a panel reply from CLI preserves identity and retries exactly once", async () => {
+  const { sdk, actions } = host();
+  const { id } = await addComment(sdk, task, post);
+  const [before] = (await listComments(sdk, task)).comments;
+  const edit = actions.get("edit_comment");
+  const args = {
+    task_id: task,
+    comment_id: id,
+    request_id: "edit",
+    body: "Corrected",
+  };
+  assert.deepEqual(await edit(args), { id });
+  const [after] = (await listComments(sdk, task)).comments;
+  assert.ok(after.edited_at >= before.created_at);
+  for (const key of ["author", "role", "id", "created_at", "request_id"])
+    assert.equal(after[key], before[key]);
+  assert.equal(after.body, args.body);
+  await edit(args);
+  await assert.rejects(edit({ ...args, body: "Different" }));
+  await assert.rejects(
+    edit({ ...args, request_id: "big", body: "中".repeat(20000) }),
+  );
+  assert.deepEqual((await listComments(sdk, task)).comments, [after]);
+});
+
+test("retrying an edit after a failed rollover index commit restores exactly one copy", async () => {
+  const { sdk, actions } = host();
+  const { id } = await addComment(sdk, task, post);
+  const other = await addComment(sdk, task, {
+    ...post,
+    body: "x".repeat(10000),
+    request_id: "other",
+  });
+  const edit = actions.get("edit_comment");
+  const args = {
+    task_id: task,
+    comment_id: id,
+    request_id: "move",
+    body: "😀".repeat(9000),
+  };
+  const save = sdk.storage.set;
+  sdk.storage.set = async () => {
+    throw Error("interrupted");
+  };
+  await assert.rejects(edit(args), /interrupted/);
+  sdk.storage.set = save;
+  await edit(args);
+  await edit(args);
+  const { comments } = await listComments(sdk, task);
+  assert.deepEqual(
+    comments.map((c) => c.id),
+    [id, other.id],
+  );
+  assert.equal(comments[0].body, args.body);
+  assert.equal(comments[1].body, "x".repeat(10000));
+});
+
+test("mutations are task scoped and deleting twice clears only the target badge", async () => {
+  const { sdk, actions, badges, data } = host();
+  const { id } = await addComment(sdk, task, post);
+  const other = sdk.id();
+  data.tasks.push({ ...original, id: other });
+  await addComment(sdk, other, post);
+  const args = { task_id: other, comment_id: id, request_id: "remove" };
+  await assert.rejects(actions.get("edit_comment")({ ...args, body: "wrong" }));
+  const remove = actions.get("delete_comment");
+  await remove(args);
+  assert.equal((await listComments(sdk, task)).total, 1);
+  await remove({ ...args, task_id: task });
+  await remove({ ...args, task_id: task });
+  assert.equal((await listComments(sdk, task)).total, 0);
+  assert.equal((await listComments(sdk, other)).total, 1);
+  assert.equal(badges.get(task), null);
+  assert.equal(badges.get(other).text, "1");
+});

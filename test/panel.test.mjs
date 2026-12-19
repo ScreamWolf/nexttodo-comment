@@ -70,3 +70,35 @@ test("a failed reply retains its text and request id in the original task only",
   assert.ok(requests[0].request_id);
   assert.deepEqual(requests[1], requests[0]);
 });
+
+test("panel deletion is cancelled before sending and edits keep their own draft", async () => {
+  const { confirmDelete, editor } = await import("../src/panel.ts");
+  await confirmDelete(async () => false, assert.fail);
+  let removed = false;
+  await confirmDelete(
+    async () => true,
+    async () => {
+      removed = true;
+    },
+  );
+  assert.equal(removed, true);
+  const sent = [];
+  const edit = editor(
+    "task A",
+    "first",
+    body,
+    async (task, input) => {
+      sent.push([task, input]);
+      if (sent.length === 1) throw Error("offline");
+    },
+    () => crypto.randomUUID(),
+  );
+  assert.equal(edit.text, body);
+  edit.write("corrected");
+  await assert.rejects(edit.post());
+  assert.equal(edit.text, "corrected");
+  await edit.post();
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(sent[0][1].comment_id, "first");
+  assert.equal(sent[0][1].body, "corrected");
+});
