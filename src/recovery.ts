@@ -11,7 +11,10 @@ import {
 export async function reconcileCounts(
   sdk: Nt,
   reading?: () => Promise<void> | undefined,
+  changed?: Set<string>,
 ) {
+  const keys = await sdk.storage.keys();
+  if (changed && !keys.some((key) => changed.has(key))) return;
   const current = new Map(
     (await sdk.badges.list()).map((row) => [row.task, row.badge]),
   );
@@ -19,7 +22,6 @@ export async function reconcileCounts(
   const claimed = new Set<string>(),
     conflicts = new Set<string>();
   // Include even inaccessible originals in ownership checks. Read each key once.
-  const keys = await sdk.storage.keys();
   for (let i = 0; i < keys.length; i += 16) {
     await Promise.all(
       keys.slice(i, i + 16).map(async (key) => {
@@ -37,7 +39,7 @@ export async function reconcileCounts(
   const snapshot = { ...taskSnapshot(await sdk.data()), indexes, conflicts };
   const changes: [string, Badge | null][] = [];
   let failure;
-  for (const task of new Set([...keys, ...current.keys()])) {
+  for (const task of changed ?? new Set([...keys, ...current.keys()])) {
     const original = snapshot.tasks.get(task);
     if (!original || !visibleTask(snapshot.data, original)) continue;
     try {
@@ -79,10 +81,12 @@ export async function startBackground(sdk: Nt) {
     };
   });
 
-  const refresh = () =>
-    serializeWrite(() => reconcileCounts(sdk, () => active)).catch(
+  const refresh = (changed?: Set<string>) =>
+    serializeWrite(() => reconcileCounts(sdk, () => active, changed)).catch(
       console.error,
     );
-  sdk.on("changed", refresh);
+  sdk.on("changed", ({ tasks, folders }) =>
+    refresh(folders.length ? undefined : new Set(tasks)),
+  );
   await refresh();
 }

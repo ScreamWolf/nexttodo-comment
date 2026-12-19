@@ -371,6 +371,8 @@ test("background defers restore updates during read-only actions", async () => {
   await startBackground(sdk);
   assert.equal(badges.get(task).text, "1");
   badges.delete(task);
+  await events.get("changed")({ tasks: [sdk.id()], folders: [] });
+  assert.equal(badges.size, 0);
   const wait = Promise.withResolvers();
   const data = sdk.data;
   sdk.data = () => wait.promise;
