@@ -1,4 +1,5 @@
 import { addComment, listComments } from "./comments.ts";
+import { exportComments } from "./export.ts";
 import { commentView, composer } from "./panel.ts";
 
 const thread = nt.context.place === "dialog";
@@ -8,6 +9,8 @@ const viewport = document.querySelector("section")!;
 const list = document.querySelector("#comments")!;
 const more = document.querySelector<HTMLButtonElement>("#more")!;
 const openThread = document.querySelector<HTMLButtonElement>("#open")!;
+const json = document.querySelector<HTMLButtonElement>("#json")!;
+const md = document.querySelector<HTMLButtonElement>("#md")!;
 const draft = document.querySelector("textarea")!;
 const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
@@ -49,6 +52,8 @@ function localize() {
   draft.setAttribute("aria-label", heading);
   button.textContent = zh ? "发表" : "Post";
   openThread.textContent = zh ? "查看全部" : "View all";
+  json.textContent = zh ? "导出 JSON" : "Export JSON";
+  md.textContent = zh ? "导出 Markdown" : "Export Markdown";
   more.textContent = zh ? "查看更早的评论" : "Show older comments";
 }
 
@@ -102,6 +107,25 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
 
 main.classList.toggle("thread", thread);
 openThread.hidden = thread;
+json.hidden = md.hidden = !thread;
+json.onclick = () => save("json");
+md.onclick = () => save("md");
+
+async function save(format: "json" | "md") {
+  const active = task;
+  json.disabled = md.disabled = true;
+  error.textContent = "";
+  try {
+    await exportComments(nt, active, format);
+  } catch (e) {
+    if (active === task)
+      error.textContent =
+        (language === "zh" ? "导出失败。" : "Export failed. ") + String(e);
+  } finally {
+    json.disabled = md.disabled = false;
+  }
+}
+
 openThread.onclick = async () => {
   try {
     await nt.ui.dialog("thread", { title: heading });
