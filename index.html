@@ -2,9 +2,49 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <style>
+      main {
+        display: grid;
+        gap: 8px;
+        overflow-wrap: anywhere;
+      }
+      article {
+        white-space: pre-wrap;
+        margin-block: 8px;
+      }
+      small {
+        opacity: 0.75;
+        display: block;
+      }
+      section {
+        display: grid;
+        gap: 6px;
+      }
+      textarea,
+      button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid currentColor;
+        padding: 6px;
+        border-radius: 6px;
+      }
+      button {
+        justify-self: end;
+        cursor: pointer;
+      }
+    </style>
   </head>
   <body>
-    <main id="comments"></main>
+    <main>
+      <strong id="count"></strong>
+      <div id="comments"></div>
+      <section>
+        <textarea rows="2" required></textarea>
+        <button type="button"></button>
+      </section>
+      <div role="alert"></div>
+    </main>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

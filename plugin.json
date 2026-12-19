@@ -1,12 +1,97 @@
 {
-  "name": { "zh": "任务评论", "en": "Task Comments" },
-  "description": { "zh": "在任务详情中显示评论区。当前为开发预览，尚不支持发表评论。", "en": "A task detail panel for comments. Posting is not available in this development preview." },
-  "author": { "name": "ScreamWolf" },
+  "name": {
+    "zh": "任务评论",
+    "en": "Task Comments"
+  },
+  "description": {
+    "zh": "在任务详情中发表评论，支持 Agent 署名回复。",
+    "en": "Post task comments and read signed agent replies."
+  },
+  "author": {
+    "name": "ScreamWolf"
+  },
   "version": "0.1.0",
   "api": "1.2",
-  "categories": ["tool"],
+  "categories": [
+    "tool"
+  ],
   "icon": "icon.svg",
-  "screens": ["phone", "computer"],
-  "permissions": ["read"],
-  "panels": [{ "id": "comments", "at": "detail", "file": "index.html" }]
+  "screens": [
+    "phone",
+    "computer"
+  ],
+  "permissions": [
+    "read"
+  ],
+  "panels": [
+    {
+      "id": "comments",
+      "at": "detail",
+      "file": "index.html"
+    }
+  ],
+  "background": "background.html",
+  "agent": {
+    "actions": [
+      {
+        "id": "list_comments",
+        "description": {
+          "zh": "按任务 UUID 读取评论",
+          "en": "List comments by task UUID"
+        },
+        "changes": false,
+        "queue": false,
+        "params": {
+          "type": "object",
+          "required": [
+            "task_id"
+          ],
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "add_comment",
+        "description": {
+          "zh": "用显示名称和稳定请求 ID 回复任务 UUID",
+          "en": "Reply by task UUID using a display name and stable request ID"
+        },
+        "changes": true,
+        "queue": false,
+        "params": {
+          "type": "object",
+          "required": [
+            "task_id",
+            "author",
+            "body",
+            "request_id"
+          ],
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "author": {
+              "type": "string",
+              "minLength": 1
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1
+            },
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
 }

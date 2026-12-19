@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "nexttodo-plugin dev",
     "build": "tsc && nexttodo-plugin build",
-    "check": "nexttodo-plugin check"
+    "check": "nexttodo-plugin check",
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
   "devDependencies": {
     "@nexttodo/plugin": "^1.3.0",
