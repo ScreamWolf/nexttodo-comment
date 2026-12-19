@@ -265,6 +265,13 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
 }
 
 main.classList.toggle("thread", thread);
+if (!thread) {
+  const root = document.documentElement;
+  const insets = getComputedStyle(root);
+  root.style.setProperty("--panel-top", insets.paddingTop);
+  root.style.setProperty("--panel-bottom", insets.paddingBottom);
+  root.classList.add("detail");
+}
 json.hidden = md.hidden = !thread;
 json.onclick = () => save("json");
 md.onclick = () => save("md");

@@ -17,7 +17,21 @@
       }
       header, footer { flex: none; flex-wrap: wrap; }
       #count { margin: 0; font-size: inherit; }
+      /* The host fades its bottom inset. The composer now fills that space. */
+      html.detail {
+        -webkit-mask-image: none !important;
+        mask-image: none !important;
+      }
+      .detail main {
+        padding-top: max(0px, 22px - var(--panel-top));
+        /* The next native section already supplies its own 22px gap. */
+        margin-bottom: calc(-1 * var(--panel-bottom));
+      }
+      /* Keep the 40px tap target within the title and its surrounding gaps. */
+      .detail #open { margin-block: -12px -8px; }
       main:not(.thread) #count {
+        align-self: flex-start;
+        line-height: 20px;
         margin-inline-start: 16px;
         font-size: 13px;
         font-weight: 600;
