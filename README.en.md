@@ -22,6 +22,12 @@ Enable **Task Comments** and grant read access to the task. File and GitHub inst
 3. The task list shows `💬 99+` above 99 comments. Task details preview the latest reply with up to three lines of text and one line of quoted material. Open **All comments** at the latest reply to browse earlier posts and see up to three lines per quote.
 4. Choose **Export JSON** or **Export Markdown** in **All comments** to save the entire discussion, including full quotes, without loading each page.
 
+### Editing and referencing tasks
+
+Focus the composer to reveal the toolbar. Select lines to toggle checklists, bullets or numbered lists, change indentation or undo text edits and reference changes. Use the chain icon to pick one or more tasks in NextTodo. Remove a reference with ×. Include a message before posting.
+
+Select a posted card to open the task. Task details show the first card. **All comments** shows the rest. References do not create dependencies. A missing or inaccessible task appears as **Task unavailable**.
+
 ## Permissions and data
 
 The plugin uses API 1.2 and requests only read permission. It links comments by task UUID and splits them into volumes in its own hidden folder. NextTodo handles sync without an extra service. Each volume holds up to 20,000 Unicode code points including JSON escapes and metadata. If a post is too long, split the draft before closing the window.
@@ -39,6 +45,7 @@ nexttodo plugin-run "$PLUGIN" list_comments '{"task_id":"TASK_UUID"}' --json
 nexttodo plugin-run "$PLUGIN" add_comment '{"task_id":"TASK_UUID","author":"Reviewer","body":"Ready for review","request_id":"REQUEST_UUID"}' --json
 ```
 
+- To reference tasks on add or edit, include `"references":["TASK_UUID_1","TASK_UUID_2"]` with distinct task UUIDs. Omit the field on edit to preserve references or pass `[]` to clear them. Listing and both export formats retain the IDs.
 - Read oldest first. Pass `result.next_cursor` as `cursor` until it returns null.
 - Adding returns `result.id`. Use `edit_comment` with `task_id`, `comment_id`, `body` and `request_id`. For `delete_comment`, omit `body`. Display names are unverified.
 - After a timeout, read back first. Retry the same operation with identical arguments including `request_id`. If the CLI also supplies a `--request-id` flag, include it as instructed.

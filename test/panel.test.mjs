@@ -54,7 +54,7 @@ test("recent comments and the full thread use the same order and Markdown source
     );
 });
 
-import { composer } from "../src/panel.ts";
+import { composer, editor } from "../src/panel.ts";
 test("a failed reply retains its text and request id in the original task only", async () => {
   const requests = [];
   const a = composer(
@@ -80,7 +80,7 @@ test("a failed reply retains its text and request id in the original task only",
 });
 
 test("panel deletion is cancelled before sending and edits keep their own draft", async () => {
-  const { confirmDelete, editor } = await import("../src/panel.ts");
+  const { confirmDelete } = await import("../src/panel.ts");
   await confirmDelete(async () => false, assert.fail);
   let removed = false;
   await confirmDelete(
@@ -161,4 +161,59 @@ test("panel and dialog separate the quote from the reply without modifying the s
   const [standalone] = commentView([{ ...comments[0], body: "> 单独引用" }], "zh").rows;
   assert.equal(standalone.quote, "");
   assert.equal(standalone.preview, "> 单独引用");
+});
+
+test("a quote keeps the selected tasks, failed writes keep the draft, editing can clear references", async () => {
+  const ref = crypto.randomUUID(), sent = [];
+  const draft = composer("task", async (_, input) => {
+    sent.push(input);
+    if (sent.length === 1) throw Error("busy");
+  }, () => crypto.randomUUID());
+  draft.attach(ref);
+  draft.attach(ref);
+  draft.quote("Ada", "Review");
+  await assert.rejects(draft.post());
+  assert.deepEqual(draft.references, [ref]);
+  await draft.post();
+  assert.deepEqual(sent[0], sent[1]);
+  assert.deepEqual(sent[1].references, [ref]);
+  assert.deepEqual(draft.references, []);
+  const edit = editor("task", "id", "Text", async (_, input) => sent.push(input), () => "edit", [ref]);
+  edit.detach(ref);
+  await edit.post();
+  assert.deepEqual(sent[2].references, []);
+});
+
+test("list commands apply to selected lines, toggle off and preserve indentation", async () => {
+  const { formatLines } = await import("../src/format.ts");
+  const text = "Intro\n  A\n  B\nC";
+  const run = (cmd, source = text) => formatLines(source, 6, source.lastIndexOf("C"), cmd).text;
+  assert.equal(run("number"), "Intro\n  1. A\n  2. B\nC");
+  assert.equal(run("bullet", run("number")), "Intro\n  - A\n  - B\nC");
+  assert.equal(run("check", run("bullet")), "Intro\n  - [ ] A\n  - [ ] B\nC");
+  assert.equal(run("check", run("check")), text);
+  assert.equal(run("outdent", run("indent")), text);
+  assert.deepEqual(formatLines("abc", 1, 1, "bullet"), { text: "- abc", start: 3, end: 3 });
+});
+
+test("undo follows draft order across task picks, text changes and reference removal", async () => {
+  const { draftHistory } = await import("../src/format.ts");
+  const history = draftHistory();
+  const empty = { text: "", start: 0, end: 0, references: [] };
+  const picked = { ...empty, references: ["A"] };
+  const typed = { ...picked, text: "Review", start: 6, end: 6 };
+  const both = { ...typed, references: ["A", "B"] };
+  history.remember(empty);
+  assert.ok(history.canUndo);
+  history.remember(picked);
+  history.remember(typed);
+  history.remember(both);
+  assert.deepEqual(history.undo(), both);
+  assert.deepEqual(history.undo(), typed);
+  assert.deepEqual(history.undo(), picked);
+  assert.deepEqual(history.undo(), empty);
+  assert.equal(history.canUndo, false);
+  history.remember(typed);
+  history.clear();
+  assert.equal(history.undo(), undefined);
 });

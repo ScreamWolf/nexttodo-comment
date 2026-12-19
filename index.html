@@ -9,7 +9,7 @@
         gap: 8px;
         overflow-wrap: anywhere;
       }
-      header, footer, small {
+      header, small {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -101,7 +101,71 @@
         max-height: 3lh;
         overflow: clip;
       }
-      textarea { flex: 1 1 8rem; min-width: 0; }
+      footer {
+        background: var(--nt-group);
+        border-radius: var(--nt-radius);
+        overflow: hidden;
+      }
+      footer textarea {
+        display: block;
+        width: 100%;
+        min-height: 52px;
+        max-height: 12rem;
+        padding: 14px 16px;
+        resize: none;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+      }
+      /* Keep controls in place when the textarea loses focus before click. */
+      footer:focus-within textarea, footer.filled textarea { min-height: 104px; }
+      .controls, #tools, .submit, .reference {
+        display: flex;
+        align-items: center;
+      }
+      .controls {
+        flex-wrap: wrap;
+        border-top: 1px solid var(--nt-outline-variant);
+        padding: 2px 6px;
+      }
+      footer:not(:focus-within):not(.filled) .controls { display: none; }
+      #tools { flex: 1 1 224px; min-width: 0; }
+      #tools svg {
+        display: block;
+        width: 20px;
+        height: 20px;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        fill: none;
+      }
+      #tools button, .reference button {
+        display: grid;
+        place-items: center;
+        padding: 0;
+        min-width: 0;
+        flex: 1;
+        max-width: 38px;
+        color: var(--nt-text-variant);
+      }
+      #tools button:last-child { margin-inline-start: auto; }
+      .submit { margin-inline-start: auto; gap: 6px; }
+      #post { min-height: 32px; padding-inline: 12px; margin: 4px; }
+      .reference {
+        margin: 6px 0 0;
+        border-radius: var(--nt-radius-small);
+        background: color-mix(in srgb, var(--nt-primary) 8%, transparent);
+      }
+      .reference nt-task, .reference span { flex: auto; min-width: 0; }
+      .reference span { padding: 8px; color: var(--nt-text-variant); font-size: 14px; }
+      .reference button { flex: 0 0 36px; font-size: 20px; }
+      #selected:not(:empty) { padding: 0 10px 10px; max-height: 10rem; overflow: auto; }
+      .remaining { font-size: 13px; color: var(--nt-text-variant); }
+      @media (pointer: coarse) {
+        #tools { flex-basis: 266px; }
+        #tools button { min-height: 42px; }
+      }
       button { min-height: 40px; padding-inline: 14px; cursor: pointer; }
       button:disabled { opacity: 0.5; cursor: default; }
       button.link { background: transparent; color: var(--nt-primary); padding-inline: 4px; }
@@ -124,9 +188,15 @@
       </section>
       <div role="alert"></div>
       <footer>
-        <textarea rows="2" required></textarea>
-        <button class="link" id="cancel" hidden></button>
-        <button id="post" disabled></button>
+        <textarea rows="1" required></textarea>
+        <div id="selected"></div>
+        <div class="controls">
+          <div id="tools"></div>
+          <div class="submit">
+            <button class="link" id="cancel" hidden></button>
+            <button id="post" disabled></button>
+          </div>
+        </div>
       </footer>
     </main>
     <script type="module" src="./src/main.ts"></script>

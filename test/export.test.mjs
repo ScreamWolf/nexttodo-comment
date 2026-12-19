@@ -133,3 +133,12 @@ test("exports disclose skipped formats and include only readable comments", asyn
   assert.ok(md.includes(thread[0].body));
   assert.ok(!md.includes("private"));
 });
+
+test("both exports retain task references separately from the comment text", async () => {
+  const ref = crypto.randomUUID();
+  const { sdk, saved } = host([{ ...thread[0], references: [ref] }]);
+  await exportComments(sdk, task, "json");
+  await exportComments(sdk, task, "md");
+  assert.deepEqual(JSON.parse(await saved[0].blob.text()).comments[0].references, [ref]);
+  assert.ok((await saved[1].blob.text()).includes(ref));
+});

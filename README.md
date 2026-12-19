@@ -22,6 +22,12 @@
 3. 事项列表的评论数超过 99 时显示 `💬 99+`。详情只预览最新一条，正文最多三行，引用一行。点击「全部评论」从最新回复向前翻阅，引用最多显示三行。
 4. 在「全部评论」中选择「导出 JSON」或「导出 Markdown」，即可保存该事项的全部评论，包括完整引用，无需逐页加载。
 
+### 编辑与引用事项
+
+点击输入框展开工具栏，选中多行即可切换待办、无序或有序列表，调整缩进或撤销文字和事项引用的增删。点击链条图标，用 NextTodo 的选择器添加一个或多个事项。引用显示在正文下方，点击 × 可移除。请填写正文后再发表。
+
+点击已发表的事项卡片可打开原事项。详情预览第一张卡片，打开「全部评论」查看其余引用。引用不会创建前置或后续依赖。无法读取的事项显示为「事项不可用」。
+
 ## 权限与数据
 
 插件使用接口 1.2，仅申请读取权限。评论按事项 UUID 关联，自动分卷写入插件自己的隐藏文件夹，通过 NextTodo 同步，无需额外服务。每卷上限为 20,000 个 Unicode 码点，包含 JSON 转义和元数据。单条过长时请在当前窗口中拆分草稿后发送。
@@ -39,6 +45,7 @@ nexttodo plugin-run "$PLUGIN" list_comments '{"task_id":"TASK_UUID"}' --json
 nexttodo plugin-run "$PLUGIN" add_comment '{"task_id":"TASK_UUID","author":"Reviewer","body":"Ready for review","request_id":"REQUEST_UUID"}' --json
 ```
 
+- 新增和编辑可传入 `"references":["TASK_UUID_1","TASK_UUID_2"]`，填入所引用事项的 UUID，不能重复。编辑时省略该字段保留原引用，传 `[]` 清空。引用 ID 会随评论返回并保留在两种导出中。
 - 按时间从早到晚读取。把 `result.next_cursor` 作为下次请求的 `cursor` 传入，直到返回 null。
 - 新增返回 `result.id`。编辑用 `edit_comment`，传入 `task_id`、`comment_id`、`body` 和 `request_id`。删除用 `delete_comment`，省略 `body`。署名仅用于展示，不验证身份。
 - 写入超时先回读。重试同一操作时保留完整参数和原 `request_id`。若 CLI 另行提示 `--request-id`，同时按提示传入该值。

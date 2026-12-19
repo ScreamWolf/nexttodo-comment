@@ -684,3 +684,23 @@ test("comment badges show the exact count through 99 and 99+ from 100", async ()
   assert.equal(countBadge(100).text, "💬 99+");
   assert.equal(countBadge(1_000_000).text, "💬 99+");
 });
+
+test("agent task references round-trip, survive text edits, and participate in retries", async () => {
+  const { sdk, actions, data } = host();
+  const refs = [crypto.randomUUID(), crypto.randomUUID()];
+  const add = actions.get("add_comment"), edit = actions.get("edit_comment");
+  const input = { task_id: task, author: "Reviewer", body: "Related", references: refs, request_id: "refs" };
+  const { id } = await add(input);
+  const read = async () => (await listComments(sdk, task)).comments[0].references;
+  assert.deepEqual(await read(), refs);
+  await assert.rejects(add({ ...input, references: [] }), /conflict/);
+  await assert.rejects(add({ ...input, request_id: "bad", references: ["#42"] }), /reference/i);
+  const update = { task_id: task, comment_id: id, request_id: "keep", body: "Updated" };
+  await edit(update);
+  assert.deepEqual(await read(), refs);
+  const clear = { ...update, request_id: "clear", references: [] };
+  await edit(clear);
+  assert.deepEqual(await read() ?? [], []);
+  await assert.rejects(edit({ ...clear, references: refs }), /conflict/);
+  assert.deepEqual(data.dependencies, []);
+});

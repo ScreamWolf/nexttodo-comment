@@ -10,7 +10,7 @@
   "author": {
     "name": "ScreamWolf"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "api": "1.2",
   "categories": [
     "tool"
@@ -86,6 +86,11 @@
               "type": "string",
               "minLength": 1
             },
+            "references": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Referenced task UUIDs. Omit to preserve on edit, [] to clear."
+            },
             "body": {
               "type": "string",
               "minLength": 1
@@ -126,6 +131,11 @@
             "request_id": {
               "type": "string",
               "minLength": 1
+            },
+            "references": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Referenced task UUIDs. Omit to preserve on edit, [] to clear."
             },
             "body": {
               "type": "string",

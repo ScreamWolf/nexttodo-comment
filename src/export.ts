@@ -2,8 +2,8 @@ import type { Nt } from "@nexttodo/plugin";
 import { listComments, type Comment } from "./comments.ts";
 
 function publicFields(comment: Comment & { edited_at?: number }) {
-  const { id, role, author, created_at, edited_at, body } = comment;
-  return { id, role, author, created_at, edited_at, body };
+  const { id, role, author, created_at, edited_at, body, references } = comment;
+  return { id, role, author, created_at, edited_at, body, references };
 }
 
 function markdown(
@@ -12,7 +12,7 @@ function markdown(
   warning?: string,
 ) {
   const sections = comments.map(
-    ({ id, role, author, created_at, edited_at, body }) => {
+    ({ id, role, author, created_at, edited_at, body, references }) => {
       const name = author
         .replace(/[\r\n]/g, " ")
         .replace(/[\\`*_[\]<>!&]/g, "\\$&");
@@ -21,7 +21,8 @@ function markdown(
         edited_at == null
           ? ""
           : " · edited " + new Date(edited_at).toISOString();
-      return `## ${id}\n\n${role} · ${name} · ${created}${edit}\n\n${body}`;
+      const related = references?.length ? "\n\nRelated tasks: " + references.join(", ") : "";
+      return `## ${id}\n\n${role} · ${name} · ${created}${edit}\n\n${body}${related}`;
     },
   );
   return (

@@ -1,6 +1,12 @@
 import { editComment, deleteComment } from "./mutations.ts";
 import type { Nt, Json } from "@nexttodo/plugin";
-import { listComments, addComment } from "./comments.ts";
+import { listComments, addComment, validReferences } from "./comments.ts";
+function references(value: Json | undefined) {
+  if (value === undefined) return {};
+  if (!validReferences(value)) throw Error("Expected unique task UUIDs in references");
+  return { references: value };
+}
+
 function required(value: Json) {
   if (typeof value !== "string" || !value.trim())
     throw new Error("Expected nonempty text");
@@ -47,6 +53,7 @@ export function registerActions(sdk: Nt, beginRead?: () => () => void) {
       role: "agent",
       author: required(args.author),
       body: required(args.body),
+      ...references(args.references),
       request_id: required(args.request_id),
     }),
   );
@@ -55,6 +62,7 @@ export function registerActions(sdk: Nt, beginRead?: () => () => void) {
       comment_id: required(args.comment_id),
       request_id: required(args.request_id),
       body: required(args.body),
+      ...references(args.references),
     }),
   );
   sdk.actions.handle("delete_comment", async (args) =>

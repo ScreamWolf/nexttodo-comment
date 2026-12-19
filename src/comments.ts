@@ -6,12 +6,19 @@ export type Comment = {
   role: "user" | "agent";
   author: string;
   body: string;
+  references?: string[];
   request_id: string;
   created_at: number;
   edited_at?: number;
   edit_request_id?: string;
-  previous_edits?: { request: string; body: string }[];
+  previous_edits?: { request: string; body: string; refs?: string }[];
 };
+
+export function validReferences(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(id => typeof id === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) &&
+    new Set(value).size === value.length;
+}
 
 export function visibleTask(data: Data, task: Data["tasks"][number]) {
   let parent = task.folder_id;
@@ -33,10 +40,10 @@ export function taskSnapshot(data: Data) {
 export async function load(
   sdk: Nt,
   taskId: string,
-  snapshot?: ReturnType<typeof taskSnapshot> & {
+  snapshot?: ReturnType<typeof taskSnapshot> & ({} | {
     indexes: Map<string, Json | undefined>;
     conflicts: Set<string>;
-  },
+  }),
 ) {
   const { data, tasks } = snapshot ?? taskSnapshot(await sdk.data());
   const task = tasks.get(taskId);
@@ -44,8 +51,9 @@ export async function load(
   const folder = data.folders.find(
     (f) => f.plugin?.id === sdk.context.plugin && f.plugin.access === "hidden",
   );
+  const recovery = snapshot && "indexes" in snapshot ? snapshot : undefined;
   const index =
-    (snapshot ? snapshot.indexes.get(taskId) : await sdk.storage.get(taskId)) ??
+    (recovery ? recovery.indexes.get(taskId) : await sdk.storage.get(taskId)) ??
     [];
   if (
     !Array.isArray(index) ||
@@ -71,8 +79,8 @@ export async function load(
     new Set(comments.map((c) => c.request_id)).size !== comments.length
   )
     throw new Error("Duplicate comment");
-  if (snapshot) {
-    if (index.some((id) => snapshot.conflicts.has(id)))
+  if (recovery) {
+    if (index.some((id) => recovery.conflicts.has(id)))
       throw new Error("Ambiguous comment volume");
   } else await checkOwnership(sdk, taskId, index);
   // Preserve the complete index for future appends and pending-write recovery.
@@ -102,6 +110,7 @@ function decode(description: string, taskId: string): Comment[] | undefined {
       (c: Comment) =>
         c &&
         (c.role === "user" || c.role === "agent") &&
+        (c.references === undefined || validReferences(c.references)) &&
         Number.isSafeInteger(c.created_at) &&
         (c.edited_at === undefined || Number.isSafeInteger(c.edited_at)) &&
         (c.edit_request_id === undefined ||
@@ -147,8 +156,8 @@ async function checkOwnership(sdk: Nt, taskId: string, index: string[]) {
   }
 }
 
-export async function listComments(sdk: Nt, taskId: string) {
-  const { comments, notice, tasks, index } = await load(sdk, taskId);
+export async function listComments(sdk: Nt, taskId: string, snapshot?: ReturnType<typeof taskSnapshot>) {
+  const { comments, notice, tasks, index } = await load(sdk, taskId, snapshot);
   const pending = await sdk.device.storage.get(prefix + taskId);
   if (
     pending !== undefined &&
@@ -330,7 +339,7 @@ async function recoverAll(sdk: Nt) {
 export function addComment(
   sdk: Nt,
   taskId: string,
-  input: Pick<Comment, "body" | "role" | "author" | "request_id">,
+  input: Pick<Comment, "body" | "references" | "role" | "author" | "request_id">,
 ) {
   return write(sdk, () => append(sdk, taskId, input));
 }
@@ -338,7 +347,7 @@ export function addComment(
 async function append(
   sdk: Nt,
   taskId: string,
-  input: Pick<Comment, "body" | "role" | "author" | "request_id">,
+  input: Pick<Comment, "body" | "references" | "role" | "author" | "request_id">,
 ) {
   if (!input.body.trim() || !input.author.trim() || !input.request_id.trim())
     throw new Error("Expected nonempty text");
@@ -349,6 +358,7 @@ async function append(
       input.role,
       input.author,
       input.body,
+      ...(input.references ?? []),
     ]),
   };
   await recoverTask(sdk, taskId, request);
@@ -359,7 +369,8 @@ async function append(
       previous.request_id !== input.request_id ||
       previous.role !== input.role ||
       previous.author !== input.author ||
-      previous.body !== input.body
+      previous.body !== input.body ||
+      JSON.stringify(previous.references ?? []) !== JSON.stringify(input.references ?? [])
     )
       throw new Error("Request ID conflict");
     await setCount(sdk, taskId, comments.length);

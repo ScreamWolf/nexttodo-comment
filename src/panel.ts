@@ -42,6 +42,7 @@ export function commentView(
   const rows = comments.slice(-limit).map((comment) => ({
     id: comment.id,
     author: comment.author,
+    references: comment.references ?? [],
     byline:
       comment.role === "agent"
         ? "Agent · " + comment.author
@@ -70,13 +71,28 @@ export function composer(
   task: string,
   send: (
     task: string,
-    input: { role: "user"; author: string; body: string; request_id: string },
+    input: { role: "user"; author: string; body: string; references?: string[]; request_id: string },
   ) => Promise<unknown>,
   id: () => string,
 ) {
   let text = "";
+  let references: string[] = [];
   let request: string | undefined;
   return {
+    get references(): readonly string[] { return references; },
+    restoreReferences(ids: readonly string[]) {
+      references = [...ids];
+      request = undefined;
+    },
+    attach(id: string) {
+      if (references.includes(id)) return;
+      references = [...references, id];
+      request = undefined;
+    },
+    detach(id: string) {
+      references = references.filter(ref => ref !== id);
+      request = undefined;
+    },
     get text() {
       return text;
     },
@@ -100,10 +116,12 @@ export function composer(
         role: "user",
         author: "本人",
         body: text,
+        ...(references.length && { references }),
         request_id: token,
       });
       if (token === request) {
         text = "";
+        references = [];
         request = undefined;
       }
     },
@@ -123,16 +141,18 @@ export function editor(
   initial: string,
   send: (
     task: string,
-    input: { comment_id: string; body: string; request_id: string },
+    input: { comment_id: string; body: string; references?: string[]; request_id: string },
   ) => Promise<unknown>,
   id: () => string,
+  initialReferences: readonly string[] = [],
 ) {
   const draft = composer(
     task,
-    (task, { body, request_id }) =>
-      send(task, { comment_id, body, request_id }),
+    (task, { body, request_id, references }) =>
+      send(task, { comment_id, body, request_id, ...(initialReferences.length || references ? { references: references ?? [] } : {}) }),
     id,
   );
   draft.write(initial);
+  initialReferences.forEach(ref => draft.attach(ref));
   return draft;
 }

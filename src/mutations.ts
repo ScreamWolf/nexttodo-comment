@@ -16,7 +16,7 @@ type Target = { comment_id: string; request_id: string };
 export function editComment(
   sdk: Nt,
   task: string,
-  input: Target & { body: string },
+  input: Target & { body: string; references?: string[] },
 ) {
   return write(sdk, async () => {
     const { comment_id: id, request_id, body } = input;
@@ -25,7 +25,7 @@ export function editComment(
     const request = {
       id: request_id,
       source: id,
-      payload: JSON.stringify(["edit", request_id, id, body]),
+      payload: JSON.stringify(["edit", request_id, id, body, ...(input.references ? [input.references] : [])]),
     };
     await recoverTask(sdk, task, request);
     const { volumes, comments, folder, index, notice } = await load(sdk, task);
@@ -38,8 +38,10 @@ export function editComment(
       if (
         previous.id !== id ||
         (receipt
-          ? receipt.body !== (await digest(body))
-          : previous.edit_request_id !== request_id || previous.body !== body)
+          ? receipt.body !== (await digest(body)) ||
+            (input.references && receipt.refs !== await digest(JSON.stringify(input.references)))
+          : previous.edit_request_id !== request_id || previous.body !== body ||
+            (input.references && JSON.stringify(previous.references ?? []) !== JSON.stringify(input.references)))
       )
         throw Error("Request ID conflict");
       return { id, ...notice };
@@ -47,6 +49,7 @@ export function editComment(
     const current = source.comments.find((c) => c.id === id)!;
     const next = {
       ...current,
+      ...(input.references && { references: input.references }),
       body,
       edited_at: Date.now(),
       edit_request_id: request_id,
@@ -57,6 +60,7 @@ export function editComment(
         {
           request: await digest(current.edit_request_id),
           body: await digest(current.body),
+          refs: await digest(JSON.stringify(current.references ?? [])),
         },
       ].slice(-8);
     }

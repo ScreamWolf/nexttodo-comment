@@ -1,4 +1,5 @@
-import { addComment, listComments } from "./comments.ts";
+import { setupToolbar } from "./toolbar.ts";
+import { addComment, listComments, taskSnapshot, visibleTask } from "./comments.ts";
 import { exportComments } from "./export.ts";
 import { editComment, deleteComment } from "./mutations.ts";
 import { commentView, composer, editor, confirmDelete, followLatest } from "./panel.ts";
@@ -26,8 +27,91 @@ let heading = "";
 const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
 let originalDraft: typeof reply | undefined;
 
+const selected = document.querySelector<HTMLElement>("#selected")!;
+const footer = document.querySelector("footer")!;
+const titles = new Map<string, string>();
+const toolbar = setupToolbar(draft, pickReference, () => reply.references, ids => {
+  reply.restoreReferences(ids);
+  drawSelected();
+});
+let picking = false;
+
+function taskTitle(snapshot: ReturnType<typeof taskSnapshot>, id: string) {
+  const target = snapshot.tasks.get(id);
+  return target && visibleTask(snapshot.data, target) ? target.title : undefined;
+}
+
+async function pickReference() {
+  if (picking || draft.readOnly) return;
+  const active = reply;
+  picking = true;
+  try {
+    const id = await nt.ui.pickTask();
+    if (!id || active !== reply || draft.readOnly) return;
+    const title = taskTitle(taskSnapshot(await nt.data()), id);
+    if (active !== reply || draft.readOnly) return;
+    if (title === undefined) throw Error(language === "zh" ? "无法读取该事项" : "Task unavailable");
+    titles.set(id, title);
+    if (reply.references.includes(id)) return;
+    toolbar.remember();
+    reply.attach(id);
+    drawSelected();
+  } catch (e) {
+    if (active === reply) error.textContent = String(e);
+  } finally {
+    picking = false;
+    if (active === reply && !draft.readOnly) draft.focus();
+  }
+}
+
+function reference(id: string, removable: boolean) {
+  const wrap = document.createElement("div");
+  wrap.className = "reference";
+  const title = titles.get(id);
+  const zh = language === "zh";
+  if (!removable && title !== undefined) {
+    const card = document.createElement("nt-task");
+    card.setAttribute("task", id);
+    card.setAttribute("role", "link");
+    card.setAttribute("aria-label", title);
+    card.tabIndex = 0;
+    card.onkeydown = e => { if (e.key === "Enter") card.click(); };
+    wrap.append(card);
+  } else {
+    const label = document.createElement("span");
+    label.textContent = title ?? (zh ? "事项不可用" : "Task unavailable");
+    wrap.append(label);
+  }
+  if (removable) {
+    const remove = document.createElement("button");
+    remove.className = "link";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", (zh ? "移除引用 " : "Remove reference ") + (title ?? ""));
+    remove.onclick = () => {
+      if (draft.readOnly) return;
+      toolbar.remember();
+      reply.detach(id);
+      drawSelected();
+      draft.focus();
+    };
+    wrap.append(remove);
+  }
+  return wrap;
+}
+
+function updateExpansion() {
+  footer.classList.toggle("filled", !!draft.value || !!reply.references.length || !!originalDraft);
+}
+
+function drawSelected() {
+  selected.replaceChildren(...reply.references.map(id => reference(id, true)));
+  updateExpansion();
+}
+
 function showDraft() {
   draft.value = reply.text;
+  drawSelected();
+  toolbar.reset();
   button.disabled = !reply.text.trim();
   error.textContent = "";
   updateControls();
@@ -41,7 +125,7 @@ function finishEdit() {
 }
 cancel.onclick = finishEdit;
 
-function actionsMenu(article: HTMLElement, id: string, author: string, body: string) {
+function actionsMenu(article: HTMLElement, id: string, author: string, body: string, refs: string[]) {
   const zh = language === "zh";
   const menu = document.createElement("button");
   menu.className = "link";
@@ -91,6 +175,7 @@ function actionsMenu(article: HTMLElement, id: string, author: string, body: str
           body,
           (taskId, input) => editComment(nt, taskId, input),
           () => nt.id(),
+          refs,
         );
         showDraft();
         draft.focus();
@@ -163,6 +248,7 @@ function updateControls() {
 function localize() {
   const zh = language === "zh";
   document.documentElement.lang = language;
+  toolbar.localize(zh);
   heading = zh ? "评论" : "Comments";
   count.textContent = heading;
   viewport.setAttribute("aria-label", heading);
@@ -203,13 +289,24 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
   const current = ++revision;
   const zh = language === "zh";
   try {
-    const { comments, total, warning } = await listComments(nt, task);
+    const snapshot = taskSnapshot(await nt.data());
+    if (current !== revision) return;
+    const { comments, total, warning } = await listComments(nt, task, snapshot);
     if (current !== revision) return;
     const {
       rows,
       older,
       warning: message,
     } = commentView(comments, language, limit, warning);
+    const ids = new Set([...reply.references, ...rows.flatMap(row => row.references)]);
+    if (ids.size) {
+      for (const id of ids) {
+        const title = taskTitle(snapshot, id);
+        if (title !== undefined) titles.set(id, title);
+        else titles.delete(id);
+      }
+      drawSelected();
+    }
     showDiscussion(thread || total > 0);
     notice.textContent = message;
     const offset = viewport.scrollHeight - viewport.scrollTop;
@@ -223,14 +320,15 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
         const article =
           existing.get(row.id) ?? document.createElement("article");
         article.setAttribute("data-id", row.id);
+        const key = JSON.stringify([row.markdown, row.references.map(id => [id, titles.get(id)])]);
         if (
           article.firstElementChild?.firstElementChild?.textContent ===
             row.byline + row.time &&
           article.getAttribute("lang") === language &&
-          renderedSource.get(article) === row.markdown
+          renderedSource.get(article) === key
         )
           return article;
-        renderedSource.set(article, row.markdown);
+        renderedSource.set(article, key);
         article.replaceChildren();
         const meta = document.createElement("small");
         const author = document.createElement("b");
@@ -238,12 +336,21 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
         article.setAttribute("lang", language);
         const label = document.createElement("span");
         label.append(author, row.time);
-        meta.append(label, actionsMenu(article, row.id, row.author, row.markdown));
+        meta.append(label, actionsMenu(article, row.id, row.author, row.markdown, row.references));
         const markdown = document.createElement("nt-markdown");
         markdown.setAttribute("text", row.preview);
         article.append(meta);
         if (row.quote) article.append(quoteCard(row.quote));
         article.append(markdown);
+        for (const id of thread ? row.references : row.references.slice(0, 1))
+          article.append(reference(id, false));
+        if (!thread && row.references.length > 1) {
+          const remaining = document.createElement("button");
+          remaining.className = "link remaining";
+          remaining.textContent = zh ? "另有 " + (row.references.length - 1) + " 条引用" : "+" + (row.references.length - 1) + " more";
+          remaining.onclick = () => openThread.click();
+          article.append(remaining);
+        }
         return article;
       }),
     );
@@ -306,6 +413,7 @@ more.onclick = () => {
 
 draft.oninput = () => {
   reply.write(draft.value);
+  updateExpansion();
   button.disabled = !draft.value.trim();
   error.textContent = "";
 };
@@ -323,7 +431,8 @@ button.onclick = async () => {
       await refresh();
       return;
     }
-    draft.value = active.text;
+    showDraft();
+    if (!draft.value) button.blur();
     await refresh("latest");
   } catch (e) {
     if (active === reply)
@@ -348,7 +457,8 @@ nt.on("context", (context) => {
     cancel.disabled = false;
     reply = newReply();
     limit = thread ? page : undefined;
-    draft.value = "";
+    titles.clear();
+    showDraft();
     draft.readOnly = false;
     button.disabled = more.hidden = true;
     list.textContent = error.textContent = notice.textContent = "";
