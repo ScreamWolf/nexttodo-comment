@@ -21,12 +21,9 @@
         max-height: 12rem;
         overflow: auto;
       }
-      .thread {
-        height: 100dvh;
-        box-sizing: border-box;
-        padding: var(--nt-card-margin);
-      }
-      .thread section { max-height: none; flex: 1; }
+      /* NextTodo sizes the dialog iframe from its content. */
+      .thread { padding: var(--nt-card-margin); }
+      .thread section { max-height: 24rem; }
       article { padding-block: 8px; }
       article + article { border-top: 1px solid var(--nt-outline-variant); }
       small { color: var(--nt-text-variant); margin-bottom: 4px; }
