@@ -2,7 +2,28 @@
 
 [English](README.en.md)
 
-为 [NextTodo](https://github.com/JunieXD/NextTodo) 的任务详情添加独立评论区。当前版本仅展示面板占位提示，尚未实现评论读写。
+在 [NextTodo](https://github.com/JunieXD/NextTodo) 任务详情中讨论进度，不改动任务描述、状态、标签或依赖。手机和电脑均可发表、编辑和删除 Markdown 评论。任务列表显示评论数，详情默认展示最近三条。点「查看全部」可向前翻页，或直接导出完整的 JSON 或 Markdown 记录。
+
+## 安装与数据
+
+运行 `nexttodo install dist/plugin.zip` 安装下方构建的包，在客户端启用插件并允许读取目标任务。插件使用接口 1.2，仅申请读取权限。评论按任务 UUID 关联，自动分卷写入插件自己的隐藏文件夹，通过 NextTodo 同步，无需额外服务。每卷上限为 20,000 个 Unicode 码点，包含 JSON 转义和元数据。单条过长时请在当前窗口中拆分草稿后发送。
+
+删除任务后保留评论，按原 UUID 恢复任务即可重新查看。重装或更换来源前建议导出。发现不兼容的旧记录时，插件会提示并跳过，保留原数据，允许继续发新评论。插件不迁移旧记录，也不合并多端并发修改。
+
+## Agent 命令
+
+保持至少一个客户端打开、解锁并启用插件。离线请求不会排队。将 `PLUGIN` 设为插件列表中的 ID，把示例编号 42 换为目标任务编号，用查询结果的 `id` 替换 `TASK_UUID`。每次写入用新的唯一值替换 `REQUEST_UUID`。
+
+```sh
+nexttodo plugins --json
+nexttodo show 42 --json
+nexttodo plugin-run "$PLUGIN" list_comments '{"task_id":"TASK_UUID"}' --json
+nexttodo plugin-run "$PLUGIN" add_comment '{"task_id":"TASK_UUID","author":"Reviewer","body":"Ready for review","request_id":"REQUEST_UUID"}' --json
+```
+
+- 按时间从早到晚读取。把 `result.next_cursor` 作为下次请求的 `cursor` 传入，直到返回 null。
+- 新增返回 `result.id`。编辑用 `edit_comment`，传入 `task_id`、`comment_id`、`body` 和 `request_id`。删除用 `delete_comment`，省略 `body`。署名仅用于展示，不验证身份。
+- 写入超时先回读。重试同一操作时保留完整参数和原 `request_id`。若 CLI 另行提示 `--request-id`，同时按提示传入该值。
 
 ## 本地开发
 
@@ -15,7 +36,11 @@ npm run dev
 
 按终端提示连接 NextTodo 开发环境。运行 `npm run build` 生成 `dist/plugin.zip`，再用 `npm run check` 检查安装包。
 
-清单要求插件接口 1.2，声明读取权限以在任务详情中显示面板。当前预览不读取或修改任务内容。
+用 `npm test` 运行测试。以下命令复现三卷讨论，连续提交 12 条约 3,000 字的评论，读取两页，校验批量写入、索引更新和徽标更新次数。输出耗时仅反映内存 SDK 替身，不含真实同步或界面渲染。
+
+```sh
+node --experimental-strip-types --test --test-name-pattern="daily multi-volume" test/comments.test.mjs
+```
 
 ## 来源
 

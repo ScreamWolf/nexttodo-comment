@@ -462,3 +462,40 @@ test("mutations are task scoped and deleting twice clears only the target badge"
   assert.equal(badges.get(task), null);
   assert.equal(badges.get(other).text, "1");
 });
+
+test("daily multi-volume discussion stays within the SDK write budget", async (t) => {
+  const { sdk, actions, data } = host();
+  const batches = t.mock.method(sdk, "apply");
+  const indexes = t.mock.method(sdk.storage, "set");
+  const badges = t.mock.method(sdk.badges, "set");
+  const start = performance.now();
+  const ids = [];
+  for (let i = 0; i < 12; i++) {
+    const { id } = await actions.get("add_comment")({
+      task_id: task,
+      author: "Tester",
+      body: i + "进度报告".repeat(750),
+      request_id: "p" + i,
+    });
+    ids.push(id);
+  }
+  const posted = performance.now();
+  const list = actions.get("list_comments");
+  const first = await list({ task_id: task });
+  const loaded = performance.now();
+  const next = await list({ task_id: task, cursor: first.next_cursor });
+  const paged = performance.now();
+  assert.equal(first.total, 12);
+  assert.ok(first.next_cursor);
+  assert.equal(next.next_cursor, null);
+  assert.deepEqual([...first.comments, ...next.comments].map((c) => c.id), ids);
+  assert.deepEqual(data.tasks[0], original);
+  assert.equal((await sdk.storage.get(task)).length, 3);
+  assert.equal(batches.mock.callCount(), 12);
+  assert.equal(indexes.mock.callCount(), 3);
+  assert.equal(badges.mock.callCount(), 12);
+  t.diagnostic(
+    `SDK fixture (ms): mean post ${((posted - start) / 12).toFixed(2)}, ` +
+    `first page ${(loaded - posted).toFixed(2)}, next page ${(paged - loaded).toFixed(2)}`,
+  );
+});
