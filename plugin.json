@@ -1,16 +1,16 @@
 {
   "name": {
-    "zh": "任务评论",
+    "zh": "事项评论",
     "en": "Task Comments"
   },
   "description": {
-    "zh": "编辑和导出任务 Markdown 评论，支持 Agent 回复。",
+    "zh": "为事项添加 Markdown 评论，支持编辑、导出和 Agent 回复。",
     "en": "Discuss tasks, edit and export Markdown comments, and let agents reply via CLI."
   },
   "author": {
     "name": "ScreamWolf"
   },
-  "version": "0.1.0",
+  "version": "0.1.3",
   "api": "1.2",
   "categories": [
     "tool"
@@ -37,7 +37,7 @@
       {
         "id": "list_comments",
         "description": {
-          "zh": "按任务 UUID 读取评论",
+          "zh": "按事项 UUID 读取评论",
           "en": "List comments by task UUID"
         },
         "changes": false,
@@ -63,7 +63,7 @@
       {
         "id": "add_comment",
         "description": {
-          "zh": "用显示名称和稳定请求 ID 回复任务 UUID",
+          "zh": "按事项 UUID 发表评论，提供显示名称和稳定的请求 ID",
           "en": "Reply by task UUID using a display name and stable request ID"
         },
         "changes": true,
@@ -100,7 +100,7 @@
       {
         "id": "edit_comment",
         "description": {
-          "zh": "按任务 UUID 和评论 ID 编辑评论",
+          "zh": "按事项 UUID 和评论 ID 编辑评论",
           "en": "Edit by task UUID and comment ID"
         },
         "changes": true,
@@ -137,7 +137,7 @@
       {
         "id": "delete_comment",
         "description": {
-          "zh": "按任务 UUID 和评论 ID 删除评论",
+          "zh": "按事项 UUID 和评论 ID 删除评论",
           "en": "Delete by task UUID and comment ID"
         },
         "changes": true,

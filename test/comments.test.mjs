@@ -87,7 +87,7 @@ test("panel and agent share comments and a count without changing the original t
   assert.equal(result.comments[1].id, reply.id);
   assert.equal(result.comments[1].author, "Ada");
   assert.equal(result.comments[1].role, "agent");
-  assert.equal(badges.get(task).text, "2");
+  assert.equal(badges.get(task).text, "💬 2");
   assert.deepEqual(data.tasks[0], original);
   assert.deepEqual(data.dependencies, []);
   assert.equal(data.folders[0].plugin.access, "hidden");
@@ -222,7 +222,7 @@ for (const phase of ["create", "index", "reply"]) {
       [id],
     );
     assert.equal(data.tasks.length, 2);
-    assert.equal(badges.get(task).text, "1");
+    assert.equal(badges.get(task).text, "💬 1");
     assert.deepEqual(await sdk.device.storage.keys(), []);
   });
 }
@@ -296,6 +296,7 @@ test("startup repairs only missing and stale counts after a failed write, withou
     addComment(sdk, task, { ...post, request_id: "next" }),
     /offline/,
   );
+  badges.set(task, { text: "2", color: "neutral" }); // Legacy badge, correct count.
   badges.delete(second);
   const writes = [];
   sdk.badges.list = async () =>
@@ -310,8 +311,8 @@ test("startup repairs only missing and stale counts after a failed write, withou
   await reconcileCounts(sdk);
   assert.deepEqual(writes, [
     {
-      [task]: { text: "2", color: "neutral" },
-      [second]: { text: "1", color: "neutral" },
+      [task]: { text: "💬 2", color: "neutral" },
+      [second]: { text: "💬 1", color: "neutral" },
     },
   ]);
 });
@@ -344,12 +345,12 @@ test("reconciliation follows the visible UUID, leaves incomplete threads alone a
   data.tasks.pop();
   data.tasks.push(source);
   await reconcileCounts(sdk);
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
   assert.equal((await read()).comments[0].body, post.body);
   data.tasks.splice(1, 1);
   await assert.rejects(read, /unavailable/);
   await assert.rejects(reconcileCounts(sdk), /unavailable/);
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
   data.tasks.push({ ...volume, description: '{"version":1,"comments":[]}' });
   await reconcileCounts(sdk);
   assert.equal(badges.size, 0);
@@ -369,7 +370,7 @@ test("background defers restore updates during read-only actions", async () => {
   };
   const { startBackground } = await import("../src/recovery.ts");
   await startBackground(sdk);
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
   badges.delete(task);
   await events.get("changed")({ tasks: [sdk.id()], folders: [] });
   assert.equal(badges.size, 0);
@@ -384,7 +385,7 @@ test("background defers restore updates during read-only actions", async () => {
   assert.equal(badges.size, 0);
   reading = false;
   await refreshed;
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
 });
 
 test("editing a panel reply from CLI preserves identity and retries exactly once", async () => {
@@ -464,7 +465,7 @@ test("mutations are task scoped and deleting twice clears only the target badge"
   assert.equal((await listComments(sdk, task)).total, 0);
   assert.equal((await listComments(sdk, other)).total, 1);
   assert.equal(badges.get(task), null);
-  assert.equal(badges.get(other).text, "1");
+  assert.equal(badges.get(other).text, "💬 1");
 });
 
 test("unsupported volumes are skipped read-only and preserved throughout new CRUD", async () => {
@@ -478,7 +479,7 @@ test("unsupported volumes are skipped read-only and preserved throughout new CRU
   assert.equal(total, 0);
   assert.match(warning, /Skipped 1 incompatible/);
   assert.deepEqual(data, before);
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
   const added = await actions.get("add_comment")({
     task_id: task,
     request_id: "second",
@@ -487,7 +488,7 @@ test("unsupported volumes are skipped read-only and preserved throughout new CRU
   });
   assert.equal(added.warning, warning);
   assert.deepEqual(await sdk.storage.get(task), [old.id, data.tasks[2].id]);
-  assert.equal(badges.get(task).text, "1");
+  assert.equal(badges.get(task).text, "💬 1");
   const target = { task_id: task, comment_id: added.id };
   const edit = await actions.get("edit_comment")({
     ...target,
@@ -673,4 +674,13 @@ test("a stranded claim stops recovery and writes until it expires", async (t) =>
   t.mock.method(Date, "now", () => later);
   await addComment(sdk, task, post);
   assert.deepEqual(await storage.keys(), []);
+});
+
+test("comment badges show the exact count through 99 and 99+ from 100", async () => {
+  const { countBadge } = await import("../src/badges.ts");
+  assert.equal(countBadge(0), null);
+  assert.equal(countBadge(7).text, "💬 7");
+  assert.equal(countBadge(99).text, "💬 99");
+  assert.equal(countBadge(100).text, "💬 99+");
+  assert.equal(countBadge(1_000_000).text, "💬 99+");
 });

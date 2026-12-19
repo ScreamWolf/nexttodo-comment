@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commentView } from "../src/panel.ts";
+import { commentView, followLatest } from "../src/panel.ts";
+
+test("late Markdown layout keeps the latest comment visible until the reader scrolls up", () => {
+  assert.equal(followLatest(true, 213, 213, 690), true);
+  assert.equal(followLatest(true, 903, 650, 253), false);
+  assert.equal(followLatest(false, 650, 650, 280), false);
+  assert.equal(followLatest(false, 650, 800, 130), false);
+  assert.equal(followLatest(false, 800, 930, 0), true);
+});
 
 const body =
   "\u0060\u0060\u0060js\nconst text = 42\n\u0060\u0060\u0060\nhttps://example.org/" +
@@ -21,16 +29,16 @@ comments[74] = {
 };
 
 test("recent comments and the full thread use the same order and Markdown source", () => {
-  const recent = commentView(comments, "en", 3);
-  assert.deepEqual(
-    recent.rows.map((row) => row.id),
-    ["72", "73", "74"],
-  );
-  assert.equal(recent.older, 72);
-  assert.equal(recent.rows[0].byline, "Me");
-  assert.equal(recent.rows[2].byline, "Agent · Alice");
-  assert.match(recent.rows[2].time, /edited/);
-  assert.equal(recent.rows[2].markdown, body);
+  const recent = commentView(comments, "en");
+  assert.deepEqual(recent.rows.map((row) => row.id), ["74"]);
+  assert.equal(recent.older, 74);
+  assert.equal(recent.rows[0].byline, "Agent · Alice");
+  assert.match(recent.rows[0].time, /edited/);
+  assert.equal(recent.rows[0].markdown, body);
+  assert.deepEqual(commentView([], "zh").rows, []);
+  const today = { ...comments[0], created_at: Date.now() };
+  assert.equal(commentView([today], "zh").rows[0].time,
+    new Intl.DateTimeFormat("zh", {timeStyle: "short"}).format(today.created_at));
   const all = commentView(comments, "zh", 90);
   assert.equal(all.older, 0);
   assert.equal(all.rows[0].byline, "本人");
@@ -109,4 +117,48 @@ test("the panel explains skipped volumes even with no readable comments", () => 
   assert.match(commentView([], "zh", 3, warning).warning, /跳过.*不兼容.*保留/);
   assert.equal(commentView([], "en", 3, warning).warning, warning);
   assert.equal(commentView([], "zh", 3).warning, "");
+});
+
+test("quote reply prepends an editable multiline snapshot and keeps the draft", async () => {
+  const sent = [];
+  const draft = composer("task", async (_, input) => sent.push(input.body), () => "id");
+  draft.write("我的回复");
+  draft.quote("Codex", "第一行\r\n\r\n**第二段**");
+  assert.equal(draft.text, "> **Codex**：第一行\n>\n> **第二段**\n\n我的回复");
+  draft.write(draft.text.replace("第一行", "摘录"));
+  await draft.post();
+  assert.deepEqual(sent, ["> **Codex**：摘录\n>\n> **第二段**\n\n我的回复"]);
+});
+
+test("preview and subsequent quotes prioritize the reply, editing keeps all Markdown", () => {
+  const source = "> **本人**：第一段\n>\n> 第二段\n\n**收到**";
+  const comment = { ...comments[74], body: source };
+  const [row] = commentView([comment], "zh").rows;
+  assert.equal(row.preview, "**收到**");
+  assert.equal(row.markdown, source);
+  const draft = composer("task", async () => {}, () => "id");
+  draft.quote(comment.author, source);
+  assert.equal(draft.text, "> **Alice**：**收到**\n\n");
+  for (const body of ["> 单独的引用", "正文\n\n> 后面的引用", "> 引用\n仍属引用"]) {
+    assert.equal(commentView([{ ...comment, body }], "zh").rows[0].preview, body);
+  }
+});
+
+test("quote author cannot start a new paragraph or change Markdown emphasis", () => {
+  const draft = composer("task", async () => {}, () => "id");
+  draft.quote("A*\n\nB", "line", "en");
+  assert.equal(draft.text, "> **A\\* B**: line\n\n");
+});
+
+test("panel and dialog separate the quote from the reply without modifying the source", () => {
+  const body = "> **Codex**：**预览结束** · 短回复。\r\n>\r\n> 下一段\r\n\r\n测试**引用回复**";
+  for (const limit of [1, 30]) {
+    const [row] = commentView([{ ...comments[0], body }], "zh", limit).rows;
+    assert.equal(row.quote, "**Codex**：**预览结束** · 短回复。\n\n下一段");
+    assert.equal(row.preview, "测试**引用回复**");
+    assert.equal(row.markdown, body);
+  }
+  const [standalone] = commentView([{ ...comments[0], body: "> 单独引用" }], "zh").rows;
+  assert.equal(standalone.quote, "");
+  assert.equal(standalone.preview, "> 单独引用");
 });

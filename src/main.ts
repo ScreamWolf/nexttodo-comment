@@ -1,7 +1,7 @@
 import { addComment, listComments } from "./comments.ts";
 import { exportComments } from "./export.ts";
 import { editComment, deleteComment } from "./mutations.ts";
-import { commentView, composer, editor, confirmDelete } from "./panel.ts";
+import { commentView, composer, editor, confirmDelete, followLatest } from "./panel.ts";
 
 const thread = nt.context.place === "dialog";
 const main = document.querySelector("main")!;
@@ -17,7 +17,7 @@ const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
 const notice = document.querySelector('[role="status"]')!;
 const page = 30;
-let limit = thread ? page : 3;
+let limit = thread ? page : undefined;
 let revision = 0;
 let language = nt.context.language;
 let task = nt.context.task!;
@@ -41,61 +41,101 @@ function finishEdit() {
 }
 cancel.onclick = finishEdit;
 
-function controls(id: string, body: string) {
+function actionsMenu(article: HTMLElement, id: string, author: string, body: string) {
   const zh = language === "zh";
-  const edit = document.createElement("button");
-  const remove = document.createElement("button");
-  edit.className = remove.className = "link";
-  edit.textContent = zh ? "编辑" : "Edit";
-  remove.textContent = zh ? "删除" : "Delete";
-  edit.onclick = () => {
-    if (draft.readOnly || originalDraft) return;
-    originalDraft = reply;
-    reply = editor(
-      task,
-      id,
-      body,
-      (target, input) => editComment(nt, target, input),
-      () => nt.id(),
-    );
-    showDraft();
-    draft.focus();
+  const menu = document.createElement("button");
+  menu.className = "link";
+  menu.setAttribute("aria-label", zh ? "评论操作" : "Comment actions");
+  menu.onclick = () => openMenu(menu);
+  article.oncontextmenu = (event) => {
+    if (
+      event.defaultPrevented || event.shiftKey || originalDraft || draft.readOnly ||
+      document.getSelection()?.toString() ||
+      event.composedPath().some((node) => node instanceof HTMLAnchorElement)
+    ) return;
+    event.preventDefault();
+    if (menu.disabled) return;
+    if (!event.clientX && !event.clientY) return void openMenu(menu);
+    // The host positions its dropdown using an element's viewport bounds.
+    const anchor = document.createElement("span");
+    anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;width:1px;height:1px;pointer-events:none`;
+    document.body.append(anchor);
+    void openMenu(anchor).finally(() => anchor.remove());
   };
-  remove.onclick = async () => {
-    if (draft.readOnly || originalDraft || remove.disabled) return;
+  async function openMenu(at: HTMLElement) {
+    if (draft.readOnly || originalDraft || menu.disabled) return;
     const target = task;
-    remove.disabled = true;
+    menu.disabled = true;
     error.textContent = "";
     try {
-      await confirmDelete(
-        () => nt.ui.confirm(zh ? "确定删除这条评论？" : "Delete this comment?"),
-        async () => {
-          if (task !== target) return;
-          await deleteComment(nt, target, {
-            comment_id: id,
-            request_id: nt.id(),
-          });
-          if (task === target) await refresh();
-        },
+      const choice = await nt.ui.choose(
+        [
+          { value: "quote", label: zh ? "引用回复" : "Quote reply" },
+          { value: "edit", label: zh ? "编辑" : "Edit" },
+          { value: "delete", label: zh ? "删除" : "Delete" },
+        ],
+        { at },
       );
+      if (task !== target || !menu.isConnected || draft.readOnly || originalDraft) return;
+      if (choice === "quote") {
+        reply.quote(author, body, language);
+        showDraft();
+        draft.focus();
+        draft.setSelectionRange(draft.value.length, draft.value.length);
+        draft.scrollTop = draft.scrollHeight;
+      } else if (choice === "edit") {
+        originalDraft = reply;
+        reply = editor(
+          target,
+          id,
+          body,
+          (taskId, input) => editComment(nt, taskId, input),
+          () => nt.id(),
+        );
+        showDraft();
+        draft.focus();
+      } else if (choice === "delete") {
+        await confirmDelete(
+          () => nt.ui.confirm(zh ? "确定删除这条评论？" : "Delete this comment?"),
+          async () => {
+            if (task !== target) return;
+            await deleteComment(nt, target, { comment_id: id, request_id: nt.id() });
+            if (task === target) await refresh();
+          },
+        );
+      }
     } catch (e) {
       if (task === target) error.textContent = String(e);
     } finally {
-      remove.disabled = false;
+      menu.disabled = false;
     }
-  };
-  return [edit, remove];
+  }
+  return menu;
 }
 
-// The host renders Markdown asynchronously. Follow it only while reading the end.
 let follow = true;
-viewport.onscroll = () => {
-  follow =
-    viewport.scrollHeight - viewport.scrollTop <= viewport.clientHeight + 1;
-};
-new ResizeObserver(() => {
-  if (follow) viewport.scrollTop = viewport.scrollHeight;
-}).observe(list);
+let lastTop = 0;
+function scrollToLatest() {
+  viewport.scrollTop = viewport.scrollHeight;
+  lastTop = viewport.scrollTop;
+}
+if (thread) {
+  viewport.tabIndex = 0;
+  viewport.onscroll = () => {
+    const top = Math.max(0, viewport.scrollTop);
+    follow = followLatest(follow, lastTop, top, viewport.scrollHeight - top - viewport.clientHeight);
+    lastTop = top;
+  };
+  const resize = new ResizeObserver(() => {
+    if (follow) scrollToLatest();
+  });
+  resize.observe(list);
+  resize.observe(viewport);
+}
+
+function showDiscussion(visible: boolean) {
+  document.querySelector("header")!.hidden = viewport.hidden = !visible;
+}
 
 function newReply() {
   return composer(
@@ -130,10 +170,32 @@ function localize() {
     : "Write a comment in Markdown…";
   draft.setAttribute("aria-label", heading);
   updateControls();
-  openThread.textContent = zh ? "查看全部" : "View all";
+  openThread.textContent = zh ? "全部评论 ›" : "All comments ›";
   json.textContent = zh ? "导出 JSON" : "Export JSON";
   md.textContent = zh ? "导出 Markdown" : "Export Markdown";
   more.textContent = zh ? "查看更早的评论" : "Show older comments";
+}
+
+const renderedSource = new WeakMap<Element, string>();
+
+function quoteCard(source: string) {
+  const card = document.createElement("blockquote");
+  const summary = document.createElement("span");
+  card.append(summary);
+  // Parse in an inert template. Only plain text is shown in the card.
+  void nt.format.markdown(source).then((html) => {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    for (const block of template.content.querySelectorAll("p, li, br, pre, tr, td, h1, h2, h3, h4, h5, h6"))
+      block.after(" ");
+    for (const image of template.content.querySelectorAll("img"))
+      image.replaceWith(image.alt || " ");
+    summary.textContent = template.content.textContent?.replace(/\s+/g, " ").trim() || source;
+    card.title = summary.textContent;
+  }).catch(() => {
+    summary.textContent = source;
+  });
+  return card;
 }
 
 async function refresh(position: "latest" | "older" | "keep" = "keep") {
@@ -147,10 +209,11 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
       older,
       warning: message,
     } = commentView(comments, language, limit, warning);
+    showDiscussion(thread || total > 0);
     notice.textContent = message;
     const offset = viewport.scrollHeight - viewport.scrollTop;
     const existing = new Map(
-      Array.from(list.children, (el) => [el.getAttribute("data-id"), el]),
+      Array.from(list.querySelectorAll<HTMLElement>(":scope > article"), (el) => [el.getAttribute("data-id"), el]),
     );
     count.textContent = heading + " (" + total + ")";
     more.hidden = !thread || !older;
@@ -163,9 +226,10 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
           article.firstElementChild?.firstElementChild?.textContent ===
             row.byline + row.time &&
           article.getAttribute("lang") === language &&
-          article.lastElementChild?.getAttribute("text") === row.markdown
+          renderedSource.get(article) === row.markdown
         )
           return article;
+        renderedSource.set(article, row.markdown);
         article.replaceChildren();
         const meta = document.createElement("small");
         const author = document.createElement("b");
@@ -173,20 +237,24 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
         article.setAttribute("lang", language);
         const label = document.createElement("span");
         label.append(author, row.time);
-        meta.append(label, ...controls(row.id, row.markdown));
+        meta.append(label, actionsMenu(article, row.id, row.author, row.markdown));
         const markdown = document.createElement("nt-markdown");
-        markdown.setAttribute("text", row.markdown);
-        article.append(meta, markdown);
+        markdown.setAttribute("text", row.preview);
+        article.append(meta);
+        if (row.quote) article.append(quoteCard(row.quote));
+        article.append(markdown);
         return article;
       }),
     );
+    if (!thread) return;
     if (!total) list.textContent = zh ? "暂无评论" : "No comments yet";
     if (position !== "keep") follow = position === "latest";
-    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    if (follow) scrollToLatest();
     else if (position === "older")
       viewport.scrollTop = viewport.scrollHeight - offset;
   } catch (e) {
     if (current !== revision) return;
+    showDiscussion(true);
     more.hidden = true;
     notice.textContent = "";
     count.textContent = heading;
@@ -218,14 +286,14 @@ async function save(format: "json" | "md") {
 
 openThread.onclick = async () => {
   try {
-    await nt.ui.dialog("thread", { title: heading });
+    await nt.ui.dialog("thread", { title: language === "zh" ? "全部评论" : "All comments" });
     await refresh("latest");
   } catch (e) {
     error.textContent = String(e);
   }
 };
 more.onclick = () => {
-  limit += page;
+  limit = (limit ?? page) + page;
   void refresh("older");
 };
 
@@ -267,11 +335,12 @@ button.onclick = async () => {
 nt.on("context", (context) => {
   if (context.task !== task) {
     task = context.task!;
+    showDiscussion(thread);
     follow = true;
     originalDraft = undefined;
     cancel.disabled = false;
     reply = newReply();
-    limit = thread ? page : 3;
+    limit = thread ? page : undefined;
     draft.value = "";
     draft.readOnly = false;
     button.disabled = more.hidden = true;

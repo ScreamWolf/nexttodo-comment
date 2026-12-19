@@ -16,21 +16,70 @@
         gap: 4px 8px;
       }
       header, footer { flex: none; flex-wrap: wrap; }
-      section {
-        max-height: 12rem;
-        overflow: auto;
-      }
-      /* NextTodo sizes the dialog iframe from its content. */
+      /* Only the full discussion scrolls. The detail panel follows the host. */
       .thread { padding: var(--nt-card-margin); }
-      .thread section { max-height: 24rem; }
-      article { padding-block: 8px; }
-      article + article { border-top: 1px solid var(--nt-outline-variant); }
-      small { color: var(--nt-text-variant); margin-bottom: 4px; }
+      .thread section { max-height: 24rem; overflow: auto; }
+      #comments { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      article {
+        padding: 8px 16px 14px;
+        border-radius: var(--nt-radius);
+        background: var(--nt-group);
+        -webkit-backdrop-filter: var(--nt-card-backdrop);
+        backdrop-filter: var(--nt-card-backdrop);
+      }
+      small { color: var(--nt-text-variant); min-height: 36px; }
       small span { flex: 1; min-width: 0; }
-      small button { flex: none; white-space: nowrap; }
+      small b { margin-inline-end: 8px; color: var(--nt-primary); }
+      small button.link {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 40px;
+        height: 40px;
+        margin-inline-end: -8px;
+        color: var(--nt-text-variant);
+      }
+      small button.link::before {
+        content: "";
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: -7px 0 currentColor, 7px 0 currentColor;
+      }
       .editing small button { display: none; }
-      small b { display: block; color: var(--nt-primary); }
+      blockquote {
+        -webkit-user-select: text;
+        user-select: text;
+        margin: 0 0 8px;
+        padding: 6px 10px;
+        border-inline-start: 2px solid var(--nt-primary);
+        border-radius: 0 var(--nt-radius-small) var(--nt-radius-small) 0;
+        background: color-mix(in srgb, var(--nt-text) 5%, transparent);
+        color: var(--nt-text-variant);
+        font-size: 0.875em;
+        line-height: 1.5;
+      }
+      blockquote span {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .thread blockquote span {
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+      }
       nt-markdown { display: block; overflow-x: auto; }
+      main:not(.thread) nt-markdown {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        max-height: 3lh;
+        overflow: clip;
+      }
       textarea { flex: 1 1 8rem; min-width: 0; }
       button { min-height: 40px; padding-inline: 14px; cursor: pointer; }
       button:disabled { opacity: 0.5; cursor: default; }
@@ -41,14 +90,14 @@
   </head>
   <body>
     <main>
-      <header>
+      <header hidden>
         <strong id="count"></strong>
         <button class="link" id="open"></button>
         <button class="link" id="json" hidden></button>
         <button class="link" id="md" hidden></button>
       </header>
       <div role="status"></div>
-      <section tabindex="0">
+      <section hidden>
         <button class="link" id="more" hidden></button>
         <div id="comments"></div>
       </section>

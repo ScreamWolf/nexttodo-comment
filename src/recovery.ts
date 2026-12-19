@@ -1,5 +1,6 @@
 import type { Badge, Json, Nt } from "@nexttodo/plugin";
 import { registerActions } from "./actions.ts";
+import { countBadge } from "./badges.ts";
 import {
   recoverPending,
   serializeWrite,
@@ -45,13 +46,9 @@ export async function reconcileCounts(
     try {
       const total = (await load(sdk, task, snapshot)).comments.length;
       const previous = current.get(task);
-      if (!total) {
-        if (previous) changes.push([task, null]);
-      } else if (
-        previous?.text !== String(total) ||
-        previous.color !== "neutral"
-      )
-        changes.push([task, { text: String(total), color: "neutral" }]);
+      const next = countBadge(total);
+      if (previous?.text !== next?.text || previous?.color !== next?.color)
+        changes.push([task, next]);
     } catch (error) {
       failure ??= error;
     }
