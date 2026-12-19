@@ -432,6 +432,10 @@ test("retrying an edit after a failed rollover index commit restores exactly one
     throw Error("interrupted");
   };
   await assert.rejects(edit(args), /interrupted/);
+  await assert.rejects(listComments(sdk, task), /Pending/);
+  const { exportComments } = await import("../src/export.ts");
+  sdk.context.task = task;
+  await assert.rejects(exportComments(sdk, task, "json"), /Pending/);
   sdk.storage.set = save;
   await edit(args);
   await edit(args);
@@ -541,7 +545,10 @@ test("daily multi-volume discussion stays within the SDK write budget", async (t
   assert.equal(first.total, 12);
   assert.ok(first.next_cursor);
   assert.equal(next.next_cursor, null);
-  assert.deepEqual([...first.comments, ...next.comments].map((c) => c.id), ids);
+  assert.deepEqual(
+    [...first.comments, ...next.comments].map((c) => c.id),
+    ids,
+  );
   assert.deepEqual(data.tasks[0], original);
   assert.equal((await sdk.storage.get(task)).length, 3);
   assert.equal(batches.mock.callCount(), 12);
@@ -549,6 +556,121 @@ test("daily multi-volume discussion stays within the SDK write budget", async (t
   assert.equal(badges.mock.callCount(), 12);
   t.diagnostic(
     `SDK fixture (ms): mean post ${((posted - start) / 12).toFixed(2)}, ` +
-    `first page ${(loaded - posted).toFixed(2)}, next page ${(paged - loaded).toFixed(2)}`,
+      `first page ${(loaded - posted).toFixed(2)}, next page ${(paged - loaded).toFixed(2)}`,
   );
+});
+
+test("independent plugin pages cannot acknowledge lost appends", async () => {
+  const other = await import("../src/comments.ts?other");
+  const { sdk } = host();
+  await addComment(sdk, task, post);
+  const results = await Promise.allSettled(
+    [addComment, other.addComment].map((add, i) =>
+      add(sdk, task, { ...post, request_id: String(i) }),
+    ),
+  );
+  const listed = await listComments(sdk, task);
+  for (const result of results) {
+    if (result.status === "fulfilled")
+      assert.ok(listed.comments.some((c) => c.id === result.value.id));
+    else assert.match(result.reason.message, /busy/);
+  }
+  assert.deepEqual(await sdk.device.storage.keys(), []);
+});
+
+test("late edit retries cannot revert newer text or reuse request IDs", async () => {
+  const { sdk, actions } = host();
+  const { id } = await addComment(sdk, task, post);
+  const edit = actions.get("edit_comment");
+  const a = { task_id: task, comment_id: id, request_id: "a", body: "one" };
+  await edit(a);
+  await edit({ ...a, request_id: "b", body: "two" });
+  await edit(a);
+  assert.equal((await listComments(sdk, task)).comments[0].body, "two");
+  assert.equal(
+    "previous_edits" in (await listComments(sdk, task)).comments[0],
+    false,
+  );
+  await assert.rejects(edit({ ...a, body: "changed" }), /conflict/);
+  await assert.rejects(
+    addComment(sdk, task, { ...post, request_id: "a" }),
+    /conflict/,
+  );
+});
+
+test("delete retries cannot target another comment or collide with adds and edits", async () => {
+  const { sdk, actions } = host();
+  const { id } = await addComment(sdk, task, post);
+  const second = await addComment(sdk, task, { ...post, request_id: "second" });
+  const remove = actions.get("delete_comment");
+  const args = { task_id: task, comment_id: id, request_id: "delete" };
+  await actions.get("edit_comment")({
+    ...args,
+    request_id: "edit",
+    body: "changed",
+  });
+  for (const request_id of ["first", "edit"])
+    await assert.rejects(remove({ ...args, request_id }), /conflict/);
+  await remove(args);
+  await remove(args);
+  await assert.rejects(remove({ ...args, comment_id: second.id }), /conflict/);
+  await assert.rejects(
+    addComment(sdk, task, { ...post, request_id: "delete" }),
+    /conflict/,
+  );
+  await assert.rejects(
+    actions.get("edit_comment")({
+      ...args,
+      comment_id: second.id,
+      body: "changed",
+    }),
+    /conflict/,
+  );
+});
+
+test("a fresh panel request can replace an unapplied draft without replaying it", async () => {
+  const { sdk } = host();
+  const apply = sdk.apply;
+  sdk.apply = async () => {
+    throw Error("failed");
+  };
+  await assert.rejects(addComment(sdk, task, post), /failed/);
+  sdk.apply = apply;
+  await addComment(sdk, task, { ...post, body: "new text", request_id: "new" });
+  assert.deepEqual(
+    (await listComments(sdk, task)).comments.map((c) => c.body),
+    ["new text"],
+  );
+});
+
+test("a storage quota failure after saving the write claim releases the device", async () => {
+  const { sdk } = host();
+  const storage = sdk.device.storage;
+  const set = storage.set;
+  storage.set = async (...args) => {
+    await set(...args);
+    throw Error("quota");
+  };
+  await assert.rejects(addComment(sdk, task, post), /quota/);
+  assert.deepEqual(await storage.keys(), []);
+  storage.set = set;
+  await addComment(sdk, task, post);
+});
+
+test("a stranded claim stops recovery and writes until it expires", async (t) => {
+  const { sdk } = host();
+  const { recoverPending } = await import("../src/comments.ts");
+  const storage = sdk.device.storage;
+  const remove = storage.remove;
+  storage.remove = async () => {
+    throw Error("disconnected");
+  };
+  await assert.rejects(recoverPending(sdk), /disconnected/);
+  storage.remove = remove;
+  await assert.rejects(addComment(sdk, task, post), /busy/);
+  await assert.rejects(recoverPending(sdk), /busy/);
+  const later = Date.now() + 121000;
+  t.mock.method(Date, "now", () => later);
+  await addComment(sdk, task, post);
+  assert.deepEqual(await storage.keys(), []);
 });

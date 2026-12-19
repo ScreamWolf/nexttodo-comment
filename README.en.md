@@ -24,6 +24,7 @@ nexttodo plugin-run "$PLUGIN" add_comment '{"task_id":"TASK_UUID","author":"Revi
 - Read oldest first. Pass `result.next_cursor` as `cursor` until it returns null.
 - Adding returns `result.id`. Use `edit_comment` with `task_id`, `comment_id`, `body` and `request_id`. For `delete_comment`, omit `body`. Display names are unverified.
 - After a timeout, read back first. Retry the same operation with identical arguments including `request_id`. If the CLI also supplies a `--request-id` flag, include it as instructed.
+- Each live comment tracks its last nine edits. Each device remembers the last 32 delete requests across tasks. Check current content before retrying older writes. Concurrent writes on one device may return busy. Retry later. The two-minute guard cannot coordinate across devices or cover longer suspensions. If listing or exporting reports a pending volume, retry the interrupted operation first.
 
 ## Local development
 

@@ -36,6 +36,7 @@ function host(comments) {
   const saved = [];
   const sdk = {
     context,
+    device: { storage: { get: async () => undefined } },
     data: async () => data,
     storage: { get: async () => index, keys: async () => [task] },
     files: {

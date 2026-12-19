@@ -24,6 +24,7 @@ nexttodo plugin-run "$PLUGIN" add_comment '{"task_id":"TASK_UUID","author":"Revi
 - 按时间从早到晚读取。把 `result.next_cursor` 作为下次请求的 `cursor` 传入，直到返回 null。
 - 新增返回 `result.id`。编辑用 `edit_comment`，传入 `task_id`、`comment_id`、`body` 和 `request_id`。删除用 `delete_comment`，省略 `body`。署名仅用于展示，不验证身份。
 - 写入超时先回读。重试同一操作时保留完整参数和原 `request_id`。若 CLI 另行提示 `--request-id`，同时按提示传入该值。
+- 每条存续评论保留最近 9 次编辑的重试标识。每台设备跨任务保留最近 32 个删除请求，过期后请先核对当前内容。同设备同时写入可能提示忙，请稍后重试。写入保护在两分钟后过期，无法协调跨设备或长时间挂起的写入。跨卷写入中断时，列表和导出可能提示待恢复，请先重试原操作。
 
 ## 本地开发
 

@@ -2,10 +2,13 @@ import { setCount } from "./badges.ts";
 import type { Nt } from "@nexttodo/plugin";
 import {
   createVolume,
+  digest,
+  checkRequest,
   load,
   recoverTask,
   encode,
-  serializeWrite,
+  encodeChange,
+  write,
 } from "./comments.ts";
 
 type Target = { comment_id: string; request_id: string };
@@ -15,47 +18,58 @@ export function editComment(
   task: string,
   input: Target & { body: string },
 ) {
-  return serializeWrite(async () => {
+  return write(sdk, async () => {
     const { comment_id: id, request_id, body } = input;
     if (!body.trim() || !request_id.trim() || !id.trim())
       throw Error("Expected nonempty text");
-    const request = JSON.stringify(["edit", request_id, id, body]);
+    const request = {
+      id: request_id,
+      source: id,
+      payload: JSON.stringify(["edit", request_id, id, body]),
+    };
     await recoverTask(sdk, task, request);
     const { volumes, comments, folder, index, notice } = await load(sdk, task);
     const source = volumes.find((v) => v.comments.some((c) => c.id === id));
     if (!source) throw Error("Comment unavailable");
-    const previous = comments.find(
-      (c) => c.edit_request_id === request_id || c.request_id === request_id,
-    );
+    const previous = await checkRequest(sdk, task, comments, request_id);
     if (previous) {
+      const hash = await digest(request_id);
+      const receipt = previous.previous_edits?.find((e) => e.request === hash);
       if (
         previous.id !== id ||
-        previous.edit_request_id !== request_id ||
-        previous.body !== body
+        (receipt
+          ? receipt.body !== (await digest(body))
+          : previous.edit_request_id !== request_id || previous.body !== body)
       )
         throw Error("Request ID conflict");
       return { id, ...notice };
     }
-    const updated = source.comments.map((c) =>
-      c.id === id
-        ? { ...c, body, edited_at: Date.now(), edit_request_id: request_id }
-        : c,
-    );
-    const description = encode(updated);
-    const move = updated.length > 1 && Array.from(description).length > 18000;
-    const destination = move
-      ? encode(updated.filter((c) => c.id === id))
-      : description;
-    if (Array.from(destination).length > 20000)
-      throw Error("Comment exceeds 20,000 code points including metadata");
-    if (move) {
+    const current = source.comments.find((c) => c.id === id)!;
+    const next = {
+      ...current,
+      body,
+      edited_at: Date.now(),
+      edit_request_id: request_id,
+    };
+    if (current.edit_request_id) {
+      next.previous_edits = [
+        ...(current.previous_edits ?? []),
+        {
+          request: await digest(current.edit_request_id),
+          body: await digest(current.body),
+        },
+      ].slice(-8);
+    }
+    const updated = source.comments.map((c) => (c === current ? next : c));
+    const { description, rollover } = encodeChange(updated, next);
+    if (rollover) {
       await createVolume(
         sdk,
         task,
         request,
         index,
         folder!.id,
-        destination,
+        description,
         comments.length,
         [
           {
@@ -71,12 +85,16 @@ export function editComment(
 }
 
 export function deleteComment(sdk: Nt, task: string, input: Target) {
-  return serializeWrite(async () => {
+  return write(sdk, async () => {
     const { comment_id: id, request_id } = input;
     if (!id.trim() || !request_id.trim()) throw Error("Expected nonempty text");
-    await recoverTask(sdk, task);
+    await recoverTask(sdk, task, {
+      id: request_id,
+      payload: JSON.stringify(["delete", request_id, id]),
+    });
     const { comments, volumes, notice } = await load(sdk, task);
     const source = volumes.find((v) => v.comments.some((c) => c.id === id));
+    await checkRequest(sdk, task, comments, request_id, id);
     // Keep the (possibly empty) volume indexed. The same deletion can be retried
     // safely even if the host lost the response or updating the badge failed.
     if (source)

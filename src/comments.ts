@@ -10,6 +10,7 @@ export type Comment = {
   created_at: number;
   edited_at?: number;
   edit_request_id?: string;
+  previous_edits?: { request: string; body: string }[];
 };
 
 export function visibleTask(data: Data, task: Data["tasks"][number]) {
@@ -105,6 +106,12 @@ function decode(description: string, taskId: string): Comment[] | undefined {
         (c.edited_at === undefined || Number.isSafeInteger(c.edited_at)) &&
         (c.edit_request_id === undefined ||
           typeof c.edit_request_id === "string") &&
+        (c.previous_edits === undefined ||
+          (Array.isArray(c.previous_edits) &&
+            c.previous_edits.every(
+              (e) =>
+                typeof e?.request === "string" && typeof e.body === "string",
+            ))) &&
         [c.id, c.body, c.author, c.request_id].every(
           (value) => typeof value === "string" && value.trim(),
         ),
@@ -116,6 +123,15 @@ function decode(description: string, taskId: string): Comment[] | undefined {
 
 export function encode(comments: Comment[]) {
   return JSON.stringify({ version: 1, comments });
+}
+
+export function encodeChange(comments: Comment[], changed: Comment) {
+  const combined = encode(comments);
+  const rollover = comments.length > 1 && Array.from(combined).length > 18000;
+  const description = rollover ? encode([changed]) : combined;
+  if (Array.from(description).length > 20000)
+    throw Error("Comment exceeds 20,000 code points including metadata");
+  return { description, rollover };
 }
 
 async function checkOwnership(sdk: Nt, taskId: string, index: string[]) {
@@ -132,12 +148,27 @@ async function checkOwnership(sdk: Nt, taskId: string, index: string[]) {
 }
 
 export async function listComments(sdk: Nt, taskId: string) {
-  const { comments, notice } = await load(sdk, taskId);
-  return { comments, total: comments.length, ...notice };
+  const { comments, notice, tasks, index } = await load(sdk, taskId);
+  const pending = await sdk.device.storage.get(prefix + taskId);
+  if (
+    pending !== undefined &&
+    (!pending ||
+      typeof pending !== "object" ||
+      Array.isArray(pending) ||
+      typeof pending.volumeId !== "string" ||
+      (!index.includes(pending.volumeId) &&
+        (pending.applied || tasks.has(pending.volumeId))))
+  )
+    throw Error("Pending comment volume, retry the write");
+  return {
+    comments: comments.map(({ previous_edits: _, ...comment }) => comment),
+    total: comments.length,
+    ...notice,
+  };
 }
 
 const prefix = "volume:";
-async function digest(value: string) {
+export async function digest(value: string) {
   const bytes = new TextEncoder().encode(value);
   return Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
@@ -146,9 +177,45 @@ async function digest(value: string) {
     .join("");
 }
 
+// Reserve a deletion before apply, so a lost response cannot redirect its retry.
+export async function checkRequest(
+  sdk: Nt,
+  task: string,
+  comments: Comment[],
+  id: string,
+  deleting?: string,
+) {
+  const key = "deletes";
+  const receipts = (await sdk.device.storage.get(key)) ?? [];
+  if (!Array.isArray(receipts) || !receipts.every((r) => typeof r === "string"))
+    throw Error("Invalid delete receipts");
+  const token = (await digest(JSON.stringify([task, id]))) + ":";
+  const target = deleting ? await digest(deleting) : undefined;
+  const receipt = receipts.find((r) => r.startsWith(token));
+  if (receipt && (!deleting || receipt !== token + target))
+    throw Error("Request ID conflict");
+  const hash = await digest(id);
+  const previous = comments.find(
+    (c) =>
+      c.request_id === id ||
+      c.edit_request_id === id ||
+      c.previous_edits?.some((e) => e.request === hash),
+  );
+  if (deleting) {
+    if (previous) throw Error("Request ID conflict");
+    if (!receipt)
+      await sdk.device.storage.set(key, [
+        ...receipts.slice(-31),
+        token + target,
+      ]);
+  }
+  return previous;
+}
+
 // The local journal contains only identifiers and hashes. Never recreate content
 // at startup: only attach a known, already committed hidden volume.
-export async function recoverTask(sdk: Nt, taskId: string, request?: string) {
+type Request = { id: string; payload: string; source?: string };
+export async function recoverTask(sdk: Nt, taskId: string, request?: Request) {
   const key = prefix + taskId;
   const pending = await sdk.device.storage.get(key);
   if (pending === undefined) return;
@@ -168,9 +235,20 @@ export async function recoverTask(sdk: Nt, taskId: string, request?: string) {
   await checkOwnership(sdk, taskId, [volumeId]);
   const volume = tasks.get(volumeId);
   if (!volume) {
-    if (pending.applied) throw new Error("Pending volume unavailable");
-    if (request === undefined || pending.request !== (await digest(request)))
+    if (
+      pending.applied !== false ||
+      (pending.source && !comments.some((c) => c.id === pending.source))
+    )
+      throw new Error("Pending volume unavailable");
+    if (!request) return;
+    if (
+      pending.request !== (await digest(request.payload)) &&
+      (typeof pending.requestId !== "string" ||
+        pending.requestId === (await digest(request.id)))
+    )
       throw new Error("Pending request conflict: retry the original request");
+    // Explicit fresh input supersedes only an unconfirmed, absent volume.
+    await sdk.device.storage.remove(key);
     return;
   }
   if (
@@ -211,8 +289,31 @@ export function serializeWrite<T>(work: () => Promise<T>) {
   return result;
 }
 
+// Each iframe has a separate module queue. Publish a unique claim before
+// checking peers so simultaneous writers can both back off, never both win.
+export function write<T>(sdk: Nt, work: () => Promise<T>) {
+  return serializeWrite(async () => {
+    const storage = sdk.device.storage;
+    const claim = "writer:" + sdk.id();
+    try {
+      await storage.set(claim, Date.now() + 120000);
+      for (const key of await storage.keys()) {
+        if (key === claim || !key.startsWith("writer:")) continue;
+        const expiry = await storage.get(key);
+        if (expiry === undefined) continue;
+        if (typeof expiry !== "number" || expiry > Date.now())
+          throw Error("Comments busy, please retry");
+        await storage.remove(key);
+      }
+      return await work();
+    } finally {
+      await storage.remove(claim);
+    }
+  });
+}
+
 export function recoverPending(sdk: Nt) {
-  return serializeWrite(() => recoverAll(sdk));
+  return write(sdk, () => recoverAll(sdk));
 }
 
 async function recoverAll(sdk: Nt) {
@@ -231,7 +332,7 @@ export function addComment(
   taskId: string,
   input: Pick<Comment, "body" | "role" | "author" | "request_id">,
 ) {
-  return serializeWrite(() => append(sdk, taskId, input));
+  return write(sdk, () => append(sdk, taskId, input));
 }
 
 async function append(
@@ -241,17 +342,21 @@ async function append(
 ) {
   if (!input.body.trim() || !input.author.trim() || !input.request_id.trim())
     throw new Error("Expected nonempty text");
-  const request = JSON.stringify([
-    input.request_id,
-    input.role,
-    input.author,
-    input.body,
-  ]);
+  const request = {
+    id: input.request_id,
+    payload: JSON.stringify([
+      input.request_id,
+      input.role,
+      input.author,
+      input.body,
+    ]),
+  };
   await recoverTask(sdk, taskId, request);
   const { comments, folder, volumes, index, notice } = await load(sdk, taskId);
-  const previous = comments.find((c) => c.request_id === input.request_id);
+  const previous = await checkRequest(sdk, taskId, comments, input.request_id);
   if (previous) {
     if (
+      previous.request_id !== input.request_id ||
       previous.role !== input.role ||
       previous.author !== input.author ||
       previous.body !== input.body
@@ -263,14 +368,12 @@ async function append(
   const id = sdk.id();
   const comment = { ...input, id, created_at: Date.now() };
   const last = volumes.at(-1);
-  const combined = last ? encode([...last.comments, comment]) : "";
-  const volume =
-    last && Array.from(combined).length <= 18000 ? last : undefined;
-  const description = volume ? combined : encode([comment]);
-  if (Array.from(description).length > 20000)
-    throw new Error("Comment exceeds 20,000 code points including metadata");
-  if (volume) {
-    await sdk.apply([{ op: "task.update", id: volume.id, description }]);
+  const { description, rollover } = encodeChange(
+    [...(last?.comments ?? []), comment],
+    comment,
+  );
+  if (last && !rollover) {
+    await sdk.apply([{ op: "task.update", id: last.id, description }]);
     await setCount(sdk, taskId, comments.length + 1);
   } else {
     await createVolume(
@@ -289,7 +392,7 @@ async function append(
 export async function createVolume(
   sdk: Nt,
   taskId: string,
-  request: string,
+  request: Request,
   index: string[],
   existingFolderId: string | undefined,
   description: string,
@@ -314,7 +417,9 @@ export async function createVolume(
     description,
   });
   const pending = {
-    request: await digest(request),
+    request: await digest(request.payload),
+    requestId: await digest(request.id),
+    source: request.source ?? null,
     volumeId,
     folderId,
     index: await digest(JSON.stringify(index)),
