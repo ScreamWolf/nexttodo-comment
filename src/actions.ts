@@ -7,7 +7,7 @@ function required(value: Json) {
   return value;
 }
 async function page(sdk: Nt, taskId: string, cursor: Json | undefined) {
-  const { comments, total } = await listComments(sdk, taskId);
+  const { comments, total, ...notice } = await listComments(sdk, taskId);
   const start =
     cursor === undefined ? 0 : comments.findIndex((c) => c.id === cursor) + 1;
   if (cursor !== undefined && !start) throw new Error("Invalid comment cursor");
@@ -19,6 +19,7 @@ async function page(sdk: Nt, taskId: string, cursor: Json | undefined) {
     return {
       comments: comments.slice(start, until),
       total,
+      ...notice,
       next_cursor: until < total ? comments[until - 1].id : null,
     };
   }

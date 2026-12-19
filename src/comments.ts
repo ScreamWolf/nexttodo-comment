@@ -52,11 +52,12 @@ export async function load(
     new Set(index).size !== index.length
   )
     throw new Error("Invalid comment index");
-  const volumes = index.map((id) => {
+  const volumes = index.flatMap((id) => {
     const volume = tasks.get(id);
     if (!folder || !volume || volume.folder_id !== folder.id)
       throw new Error("Comment volume unavailable");
-    return { id, comments: decode(volume.description) };
+    const comments = decode(volume.description,taskId);
+    return comments ? [{id,comments}] : [];
   });
   const comments = volumes
     .flatMap((v) => v.comments)
@@ -73,11 +74,20 @@ export async function load(
     if (index.some((id) => snapshot.conflicts.has(id)))
       throw new Error("Ambiguous comment volume");
   } else await checkOwnership(sdk, taskId, index);
-  return { comments, folder, volumes, index, tasks };
+  // Preserve the complete index for future appends and pending-write recovery.
+  const skipped = index.length - volumes.length;
+  const notice: { warning?: string } = skipped ? {
+    warning: `Skipped ${skipped} incompatible comment volume(s). Original data preserved.`
+  } : {};
+  return { comments, folder, volumes, index, tasks, notice };
 }
 
-function decode(description: string): Comment[] {
-  const record = JSON.parse(description);
+function decode(description: string,taskId:string): Comment[] | undefined {
+    const record = JSON.parse(description);
+    if (record?.task_id !== undefined && record.task_id !== taskId)
+      throw new Error("Comment volume belongs to another task");
+    if (Number.isSafeInteger(record?.version) && record.version >= 0 && record.version !== 1)
+      return undefined;
   if (
     record?.version !== 1 ||
     !Array.isArray(record.comments) ||
@@ -116,8 +126,8 @@ async function checkOwnership(sdk: Nt, taskId: string, index: string[]) {
 }
 
 export async function listComments(sdk: Nt, taskId: string) {
-  const { comments } = await load(sdk, taskId);
-  return { comments, total: comments.length };
+  const { comments, notice } = await load(sdk, taskId);
+  return { comments, total: comments.length, ...notice };
 }
 
 const prefix = "volume:";
@@ -163,7 +173,8 @@ export async function recoverTask(sdk: Nt, taskId: string, request?: string) {
     pending.description !== (await digest(volume.description))
   )
     throw new Error("Pending volume conflict");
-  const incoming = decode(volume.description);
+  const incoming = decode(volume.description,taskId);
+  if (!incoming) throw new Error("Unsupported pending volume");
   if (!indexed) {
     if (
       incoming.some((c) =>
@@ -231,7 +242,7 @@ async function append(
     input.body,
   ]);
   await recoverTask(sdk, taskId, request);
-  const { comments, folder, volumes, index } = await load(sdk, taskId);
+  const { comments, folder, volumes, index, notice } = await load(sdk, taskId);
   const previous = comments.find((c) => c.request_id === input.request_id);
   if (previous) {
     if (
@@ -241,7 +252,7 @@ async function append(
     )
       throw new Error("Request ID conflict");
     await setCount(sdk, taskId, comments.length);
-    return { id: previous.id };
+    return { id: previous.id, ...notice };
   }
   const id = sdk.id();
   const comment = { ...input, id, created_at: Date.now() };
@@ -266,7 +277,7 @@ async function append(
       comments.length + 1,
     );
   }
-  return { id };
+  return { id, ...notice };
 }
 
 export async function createVolume(

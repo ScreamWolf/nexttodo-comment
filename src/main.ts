@@ -15,6 +15,7 @@ const md = document.querySelector<HTMLButtonElement>("#md")!;
 const draft = document.querySelector("textarea")!;
 const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
+const notice = document.querySelector('[role="status"]')!;
 const page = 30;
 let limit = thread ? page : 3;
 let revision = 0;
@@ -139,9 +140,10 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
   const current = ++revision;
   const zh = language === "zh";
   try {
-    const { comments, total } = await listComments(nt, task);
+    const { comments, total, warning } = await listComments(nt, task);
     if (current !== revision) return;
-    const { rows, older } = commentView(comments, language, limit);
+    const { rows, older, warning: message } = commentView(comments, language, limit, warning);
+    notice.textContent = message;
     const offset = viewport.scrollHeight - viewport.scrollTop;
     const existing = new Map(
       Array.from(list.children, (el) => [el.getAttribute("data-id"), el]),
@@ -182,6 +184,7 @@ async function refresh(position: "latest" | "older" | "keep" = "keep") {
   } catch (e) {
     if (current !== revision) return;
     more.hidden = true;
+    notice.textContent = "";
     count.textContent = heading;
     list.textContent =
       (zh ? "无法读取评论：" : "Could not load comments. ") + String(e);
@@ -268,7 +271,7 @@ nt.on("context", (context) => {
     draft.value = "";
     draft.readOnly = false;
     button.disabled = more.hidden = true;
-    list.textContent = error.textContent = "";
+    list.textContent = error.textContent = notice.textContent = "";
   }
   language = context.language;
   localize();

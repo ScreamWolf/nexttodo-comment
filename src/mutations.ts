@@ -21,7 +21,7 @@ export function editComment(
       throw Error("Expected nonempty text");
     const request = JSON.stringify(["edit", request_id, id, body]);
     await recoverTask(sdk, task, request);
-    const { volumes, comments, folder, index } = await load(sdk, task);
+    const { volumes, comments, folder, index, notice } = await load(sdk, task);
     const source = volumes.find((v) => v.comments.some((c) => c.id === id));
     if (!source) throw Error("Comment unavailable");
     const previous = comments.find(
@@ -34,7 +34,7 @@ export function editComment(
         previous.body !== body
       )
         throw Error("Request ID conflict");
-      return { id };
+      return { id, ...notice };
     }
     const updated = source.comments.map((c) =>
       c.id === id
@@ -66,7 +66,7 @@ export function editComment(
         ],
       );
     } else await sdk.apply([{ op: "task.update", id: source.id, description }]);
-    return { id };
+    return { id, ...notice };
   });
 }
 
@@ -75,7 +75,7 @@ export function deleteComment(sdk: Nt, task: string, input: Target) {
     const { comment_id: id, request_id } = input;
     if (!id.trim() || !request_id.trim()) throw Error("Expected nonempty text");
     await recoverTask(sdk, task);
-    const { comments, volumes } = await load(sdk, task);
+    const { comments, volumes, notice } = await load(sdk, task);
     const source = volumes.find((v) => v.comments.some((c) => c.id === id));
     // Keep the (possibly empty) volume indexed. The same deletion can be retried
     // safely even if the host lost the response or updating the badge failed.
@@ -88,6 +88,6 @@ export function deleteComment(sdk: Nt, task: string, input: Target) {
         },
       ]);
     await setCount(sdk, task, comments.length - (source ? 1 : 0));
-    return { id };
+    return { id, ...notice };
   });
 }

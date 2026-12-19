@@ -102,3 +102,11 @@ test("panel deletion is cancelled before sending and edits keep their own draft"
   assert.equal(sent[0][1].comment_id, "first");
   assert.equal(sent[0][1].body, "corrected");
 });
+
+test("the panel explains skipped volumes even with no readable comments", () => {
+  const warning =
+    "Skipped 1 incompatible comment volume(s). Original data preserved.";
+  assert.match(commentView([], "zh", 3, warning).warning, /跳过.*不兼容.*保留/);
+  assert.equal(commentView([], "en", 3, warning).warning, warning);
+  assert.equal(commentView([], "zh", 3).warning, "");
+});

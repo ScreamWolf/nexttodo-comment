@@ -238,9 +238,9 @@ test("an unavailable journal or corrupt data stops writes without replacing reco
   sdk.device.storage.set = set;
   await addComment(sdk, task, post);
   const volume = data.tasks[1];
-  volume.description = '{"version":2,"comments":[]}';
+  volume.description = '{"version":1,"comments":[null]}';
   await assert.rejects(addComment(sdk, task, post));
-  assert.equal(volume.description, '{"version":2,"comments":[]}');
+  assert.equal(volume.description, '{"version":1,"comments":[null]}');
   data.tasks.pop();
   await assert.rejects(addComment(sdk, task, post));
   assert.deepEqual(data.tasks, [original]);
@@ -461,4 +461,57 @@ test("mutations are task scoped and deleting twice clears only the target badge"
   assert.equal((await listComments(sdk, other)).total, 1);
   assert.equal(badges.get(task), null);
   assert.equal(badges.get(other).text, "1");
+});
+
+test("unsupported volumes are skipped read-only and preserved throughout new CRUD", async () => {
+  const { sdk, actions, data, badges } = host();
+  await addComment(sdk, task, post);
+  const old = data.tasks[1];
+  old.description = old.description.replace('"version":1', '"version":2');
+  const before = structuredClone(data);
+  const list = () => actions.get("list_comments")({ task_id: task });
+  const { total, warning } = await list();
+  assert.equal(total, 0);
+  assert.match(warning, /Skipped 1 incompatible/);
+  assert.deepEqual(data, before);
+  assert.equal(badges.get(task).text, "1");
+  const added = await actions.get("add_comment")({
+    task_id: task,
+    request_id: "second",
+    body: "New",
+    author: "Ada",
+  });
+  assert.equal(added.warning, warning);
+  assert.deepEqual(await sdk.storage.get(task), [old.id, data.tasks[2].id]);
+  assert.equal(badges.get(task).text, "1");
+  const target = { task_id: task, comment_id: added.id };
+  const edit = await actions.get("edit_comment")({
+    ...target,
+    request_id: "edit",
+    body: "Edited",
+  });
+  assert.equal(edit.warning, warning);
+  assert.deepEqual(
+    (await list()).comments.map((c) => c.body),
+    ["Edited"],
+  );
+  const deleted = await actions.get("delete_comment")({
+    ...target,
+    request_id: "delete",
+  });
+  assert.equal(deleted.warning, warning);
+  assert.equal((await list()).total, 0);
+  assert.deepEqual(data.tasks.slice(0, 2), before.tasks);
+});
+
+test("embedded task IDs in early volumes cannot cross task boundaries", async () => {
+  const { sdk, data } = host();
+  await addComment(sdk, task, post);
+  const volume = data.tasks[1];
+  const record = JSON.parse(volume.description);
+  volume.description = JSON.stringify({ ...record, task_id: task });
+  assert.equal((await listComments(sdk, task)).total, 1);
+  volume.description = JSON.stringify({ ...record, task_id: sdk.id() });
+  await assert.rejects(listComments(sdk, task));
+  await assert.rejects(addComment(sdk, task, post));
 });

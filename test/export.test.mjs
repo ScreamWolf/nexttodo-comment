@@ -118,3 +118,17 @@ test("dismissing the picker or failing to save leaves the task and comments unto
   await assert.rejects(exportComments(sdk, task, "md"), /disk full/);
   assert.deepEqual(data, before);
 });
+
+test("exports disclose skipped formats and include only readable comments", async () => {
+  const { sdk, saved, data } = host(thread.slice(0, 2));
+  data.tasks[1].description = '{"version":0,"items":["private"]}';
+  await exportComments(sdk, task, "json");
+  await exportComments(sdk, task, "md");
+  const json = JSON.parse(await saved[0].blob.text());
+  assert.match(json.warning, /Skipped 1 incompatible/);
+  assert.deepEqual(json.comments, [thread[0]]);
+  const md = await saved[1].blob.text();
+  assert.ok(md.includes(json.warning));
+  assert.ok(md.includes(thread[0].body));
+  assert.ok(!md.includes("private"));
+});

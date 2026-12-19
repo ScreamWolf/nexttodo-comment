@@ -39,7 +39,7 @@
       button:disabled { opacity: 0.5; cursor: default; }
       button.link { background: transparent; color: var(--nt-primary); padding-inline: 4px; }
       [role="alert"] { color: var(--nt-error); max-height: 4em; overflow: auto; }
-      [role="alert"]:empty, [hidden] { display: none; }
+      [role="status"]:empty, [role="alert"]:empty, [hidden] { display: none; }
     </style>
   </head>
   <body>
@@ -50,6 +50,7 @@
         <button class="link" id="json" hidden></button>
         <button class="link" id="md" hidden></button>
       </header>
+      <div role="status"></div>
       <section tabindex="0">
         <button class="link" id="more" hidden></button>
         <div id="comments"></div>
