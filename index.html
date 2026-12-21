@@ -106,20 +106,8 @@
         border-radius: var(--nt-radius);
         overflow: hidden;
       }
-      footer textarea {
-        display: block;
-        width: 100%;
-        min-height: 52px;
-        max-height: 12rem;
-        padding: 14px 16px;
-        resize: none;
-        border: none;
-        border-radius: 0;
-        background: transparent;
-      }
-      /* Keep controls in place when the textarea loses focus before click. */
-      footer:focus-within textarea, footer.filled textarea { min-height: 104px; }
-      .controls, #tools, .submit, .reference {
+      nt-editor { max-height: 16rem; overflow: auto; }
+      .controls, .submit, .reference {
         display: flex;
         align-items: center;
       }
@@ -129,18 +117,7 @@
         padding: 2px 6px;
       }
       footer:not(:focus-within):not(.filled) .controls { display: none; }
-      #tools { flex: 1 1 224px; min-width: 0; }
-      #tools svg {
-        display: block;
-        width: 20px;
-        height: 20px;
-        stroke: currentColor;
-        stroke-width: 1.8;
-        stroke-linejoin: round;
-        stroke-linecap: round;
-        fill: none;
-      }
-      #tools button, .reference button {
+      .reference button {
         display: grid;
         place-items: center;
         padding: 0;
@@ -149,7 +126,6 @@
         max-width: 38px;
         color: var(--nt-text-variant);
       }
-      #tools button:last-child { margin-inline-start: auto; }
       .submit { margin-inline-start: auto; gap: 6px; }
       #post { min-height: 32px; padding-inline: 12px; margin: 4px; }
       .reference {
@@ -162,10 +138,6 @@
       .reference button { flex: 0 0 36px; font-size: 20px; }
       #selected:not(:empty) { padding: 0 10px 10px; max-height: 10rem; overflow: auto; }
       .remaining { font-size: 13px; color: var(--nt-text-variant); }
-      @media (pointer: coarse) {
-        #tools { flex-basis: 266px; }
-        #tools button { min-height: 42px; }
-      }
       button { min-height: 40px; padding-inline: 14px; cursor: pointer; }
       button:disabled { opacity: 0.5; cursor: default; }
       button.link { background: transparent; color: var(--nt-primary); padding-inline: 4px; }
@@ -188,10 +160,12 @@
       </section>
       <div role="alert"></div>
       <footer>
-        <textarea rows="1" required></textarea>
+        <nt-editor tools="check bullet number outdent indent reference | undo">
+          <nt-icon slot="reference" name="link" aria-label="引用事项"></nt-icon>
+        </nt-editor>
         <div id="selected"></div>
         <div class="controls">
-          <div id="tools"></div>
+          <button class="link" id="undo-reference" hidden></button>
           <div class="submit">
             <button class="link" id="cancel" hidden></button>
             <button id="post" disabled></button>

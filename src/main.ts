@@ -1,4 +1,3 @@
-import { setupToolbar } from "./toolbar.ts";
 import { addComment, listComments, taskSnapshot, visibleTask } from "./comments.ts";
 import { exportComments } from "./export.ts";
 import { editComment, deleteComment } from "./mutations.ts";
@@ -13,7 +12,7 @@ const more = document.querySelector<HTMLButtonElement>("#more")!;
 const openThread = document.querySelector<HTMLButtonElement>("#open")!;
 const json = document.querySelector<HTMLButtonElement>("#json")!;
 const md = document.querySelector<HTMLButtonElement>("#md")!;
-const draft = document.querySelector("textarea")!;
+const draft = document.querySelector<HTMLElement & { value: string }>("nt-editor")!;
 const button = document.querySelector<HTMLButtonElement>("#post")!;
 const error = document.querySelector('[role="alert"]')!;
 const notice = document.querySelector('[role="status"]')!;
@@ -30,10 +29,17 @@ let originalDraft: typeof reply | undefined;
 const selected = document.querySelector<HTMLElement>("#selected")!;
 const footer = document.querySelector("footer")!;
 const titles = new Map<string, string>();
-const toolbar = setupToolbar(draft, pickReference, () => reply.references, ids => {
-  reply.restoreReferences(ids);
-  drawSelected();
+const undoReference = document.querySelector<HTMLButtonElement>("#undo-reference")!;
+const linkIcon = draft.querySelector('[slot="reference"]')!;
+draft.addEventListener("tool", event => {
+  if ((event as CustomEvent).detail.name === "reference") void pickReference();
 });
+undoReference.onclick = () => {
+  if (draft.inert) return;
+  reply.undoReference();
+  drawSelected();
+  draft.focus();
+};
 let picking = false;
 
 function taskTitle(snapshot: ReturnType<typeof taskSnapshot>, id: string) {
@@ -42,25 +48,24 @@ function taskTitle(snapshot: ReturnType<typeof taskSnapshot>, id: string) {
 }
 
 async function pickReference() {
-  if (picking || draft.readOnly) return;
+  if (picking || draft.inert) return;
   const active = reply;
   picking = true;
   try {
     const id = await nt.ui.pickTask();
-    if (!id || active !== reply || draft.readOnly) return;
+    if (!id || active !== reply || draft.inert) return;
     const title = taskTitle(taskSnapshot(await nt.data()), id);
-    if (active !== reply || draft.readOnly) return;
+    if (active !== reply || draft.inert) return;
     if (title === undefined) throw Error(language === "zh" ? "无法读取该事项" : "Task unavailable");
     titles.set(id, title);
     if (reply.references.includes(id)) return;
-    toolbar.remember();
     reply.attach(id);
     drawSelected();
   } catch (e) {
     if (active === reply) error.textContent = String(e);
   } finally {
     picking = false;
-    if (active === reply && !draft.readOnly) draft.focus();
+    if (active === reply && !draft.inert) draft.focus();
   }
 }
 
@@ -88,8 +93,7 @@ function reference(id: string, removable: boolean) {
     remove.textContent = "×";
     remove.setAttribute("aria-label", (zh ? "移除引用 " : "Remove reference ") + (title ?? ""));
     remove.onclick = () => {
-      if (draft.readOnly) return;
-      toolbar.remember();
+      if (draft.inert) return;
       reply.detach(id);
       drawSelected();
       draft.focus();
@@ -100,10 +104,11 @@ function reference(id: string, removable: boolean) {
 }
 
 function updateExpansion() {
-  footer.classList.toggle("filled", !!draft.value || !!reply.references.length || !!originalDraft);
+  footer.classList.toggle("filled", !!draft.value || !!reply.references.length || reply.canUndoReference || !!originalDraft);
 }
 
 function drawSelected() {
+  undoReference.hidden = !reply.canUndoReference;
   selected.replaceChildren(...reply.references.map(id => reference(id, true)));
   updateExpansion();
 }
@@ -111,7 +116,6 @@ function drawSelected() {
 function showDraft() {
   draft.value = reply.text;
   drawSelected();
-  toolbar.reset();
   button.disabled = !reply.text.trim();
   error.textContent = "";
   updateControls();
@@ -133,7 +137,7 @@ function actionsMenu(article: HTMLElement, id: string, author: string, body: str
   menu.onclick = () => openMenu(menu);
   article.oncontextmenu = (event) => {
     if (
-      event.defaultPrevented || event.shiftKey || originalDraft || draft.readOnly ||
+      event.defaultPrevented || event.shiftKey || originalDraft || draft.inert ||
       document.getSelection()?.toString() ||
       event.composedPath().some((node) => node instanceof HTMLAnchorElement)
     ) return;
@@ -147,7 +151,7 @@ function actionsMenu(article: HTMLElement, id: string, author: string, body: str
     void openMenu(anchor).finally(() => anchor.remove());
   };
   async function openMenu(at: HTMLElement) {
-    if (draft.readOnly || originalDraft || menu.disabled) return;
+    if (draft.inert || originalDraft || menu.disabled) return;
     const target = task;
     menu.disabled = true;
     error.textContent = "";
@@ -160,13 +164,11 @@ function actionsMenu(article: HTMLElement, id: string, author: string, body: str
         ],
         { at },
       );
-      if (task !== target || !menu.isConnected || draft.readOnly || originalDraft) return;
+      if (task !== target || !menu.isConnected || draft.inert || originalDraft) return;
       if (choice === "quote") {
         reply.quote(author, body, language);
         showDraft();
         draft.focus();
-        draft.setSelectionRange(draft.value.length, draft.value.length);
-        draft.scrollTop = draft.scrollHeight;
       } else if (choice === "edit") {
         originalDraft = reply;
         reply = editor(
@@ -248,13 +250,14 @@ function updateControls() {
 function localize() {
   const zh = language === "zh";
   document.documentElement.lang = language;
-  toolbar.localize(zh);
+  undoReference.textContent = zh ? "撤销引用操作" : "Undo reference change";
+  linkIcon.setAttribute("aria-label", zh ? "引用事项" : "Reference task");
   heading = zh ? "评论" : "Comments";
   count.textContent = heading;
   viewport.setAttribute("aria-label", heading);
-  draft.placeholder = zh
+  draft.setAttribute("placeholder", zh
     ? "写评论，支持 Markdown…"
-    : "Write a comment in Markdown…";
+    : "Write a comment in Markdown…");
   draft.setAttribute("aria-label", heading);
   updateControls();
   openThread.textContent = zh ? "全部评论 ›" : "All comments ›";
@@ -421,12 +424,12 @@ button.onclick = async () => {
   if (button.disabled) return;
   const active = reply;
   error.textContent = "";
-  cancel.disabled = button.disabled = draft.readOnly = true;
+  cancel.disabled = button.disabled = draft.inert = true;
   try {
     await active.post();
     if (active !== reply) return;
     if (originalDraft) {
-      cancel.disabled = draft.readOnly = false;
+      cancel.disabled = draft.inert = false;
       finishEdit();
       await refresh();
       return;
@@ -443,7 +446,7 @@ button.onclick = async () => {
   } finally {
     if (active === reply) {
       button.disabled = !draft.value.trim();
-      cancel.disabled = draft.readOnly = false;
+      cancel.disabled = draft.inert = false;
     }
   }
 };
@@ -459,7 +462,7 @@ nt.on("context", (context) => {
     limit = thread ? page : undefined;
     titles.clear();
     showDraft();
-    draft.readOnly = false;
+    draft.inert = false;
     button.disabled = more.hidden = true;
     list.textContent = error.textContent = notice.textContent = "";
   }

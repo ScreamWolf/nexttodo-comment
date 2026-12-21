@@ -74,24 +74,33 @@ export function composer(
     input: { role: "user"; author: string; body: string; references?: string[]; request_id: string },
   ) => Promise<unknown>,
   id: () => string,
+  initialReferences: readonly string[] = [],
 ) {
   let text = "";
-  let references: string[] = [];
+  let references = [...initialReferences];
+  const history: string[][] = [];
+  function changeReferences(next: string[]) {
+    if (history.length >= 100) history.shift();
+    history.push(references);
+    references = next;
+    request = undefined;
+  }
   let request: string | undefined;
   return {
     get references(): readonly string[] { return references; },
-    restoreReferences(ids: readonly string[]) {
-      references = [...ids];
+    get canUndoReference() { return history.length > 0; },
+    undoReference() {
+      const previous = history.pop();
+      if (!previous) return;
+      references = previous;
       request = undefined;
     },
     attach(id: string) {
       if (references.includes(id)) return;
-      references = [...references, id];
-      request = undefined;
+      changeReferences([...references, id]);
     },
     detach(id: string) {
-      references = references.filter(ref => ref !== id);
-      request = undefined;
+      if (references.includes(id)) changeReferences(references.filter(ref => ref !== id));
     },
     get text() {
       return text;
@@ -122,6 +131,7 @@ export function composer(
       if (token === request) {
         text = "";
         references = [];
+        history.length = 0;
         request = undefined;
       }
     },
@@ -151,8 +161,8 @@ export function editor(
     (task, { body, request_id, references }) =>
       send(task, { comment_id, body, request_id, ...(initialReferences.length || references ? { references: references ?? [] } : {}) }),
     id,
+    initialReferences,
   );
   draft.write(initial);
-  initialReferences.forEach(ref => draft.attach(ref));
   return draft;
 }

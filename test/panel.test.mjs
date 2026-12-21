@@ -184,36 +184,23 @@ test("a quote keeps the selected tasks, failed writes keep the draft, editing ca
   assert.deepEqual(sent[2].references, []);
 });
 
-test("list commands apply to selected lines, toggle off and preserve indentation", async () => {
-  const { formatLines } = await import("../src/format.ts");
-  const text = "Intro\n  A\n  B\nC";
-  const run = (cmd, source = text) => formatLines(source, 6, source.lastIndexOf("C"), cmd).text;
-  assert.equal(run("number"), "Intro\n  1. A\n  2. B\nC");
-  assert.equal(run("bullet", run("number")), "Intro\n  - A\n  - B\nC");
-  assert.equal(run("check", run("bullet")), "Intro\n  - [ ] A\n  - [ ] B\nC");
-  assert.equal(run("check", run("check")), text);
-  assert.equal(run("outdent", run("indent")), text);
-  assert.deepEqual(formatLines("abc", 1, 1, "bullet"), { text: "- abc", start: 3, end: 3 });
-});
-
-test("undo follows draft order across task picks, text changes and reference removal", async () => {
-  const { draftHistory } = await import("../src/format.ts");
-  const history = draftHistory();
-  const empty = { text: "", start: 0, end: 0, references: [] };
-  const picked = { ...empty, references: ["A"] };
-  const typed = { ...picked, text: "Review", start: 6, end: 6 };
-  const both = { ...typed, references: ["A", "B"] };
-  history.remember(empty);
-  assert.ok(history.canUndo);
-  history.remember(picked);
-  history.remember(typed);
-  history.remember(both);
-  assert.deepEqual(history.undo(), both);
-  assert.deepEqual(history.undo(), typed);
-  assert.deepEqual(history.undo(), picked);
-  assert.deepEqual(history.undo(), empty);
-  assert.equal(history.canUndo, false);
-  history.remember(typed);
-  history.clear();
-  assert.equal(history.undo(), undefined);
+test("reference undo is independent of editor text and starts fresh for edits and posts", async () => {
+  const { editor } = await import("../src/panel.ts");
+  const draft = editor("task", "id", "Hello", async () => {}, () => "request", ["A"]);
+  assert.equal(draft.canUndoReference, false);
+  draft.attach("B");
+  draft.attach("B");
+  draft.detach("A");
+  draft.write("Review");
+  draft.undoReference();
+  assert.deepEqual(draft.references, ["A", "B"]);
+  assert.equal(draft.text, "Review");
+  draft.undoReference();
+  assert.deepEqual(draft.references, ["A"]);
+  assert.equal(draft.canUndoReference, false);
+  draft.detach("A");
+  await draft.post();
+  draft.undoReference();
+  assert.deepEqual(draft.references, []);
+  assert.equal(draft.canUndoReference, false);
 });

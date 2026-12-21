@@ -9,7 +9,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
   "devDependencies": {
-    "@nexttodo/plugin": "^1.3.0",
+    "@nexttodo/plugin": "^1.5.0",
     "typescript": "^6.0.3",
     "vite": "^8.3.5"
   }
