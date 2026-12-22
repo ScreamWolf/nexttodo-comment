@@ -472,4 +472,6 @@ nt.on("context", (context) => {
 });
 nt.on("data", () => void refresh());
 localize();
+// Setting the initial value lets nt-editor fit before the host observes panel height.
+showDraft();
 void refresh("latest");
